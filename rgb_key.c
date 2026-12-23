@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.4.0
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.5.0
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,9 +61,9 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.4.0"
+#define APP_VERSION         L"1.5.0"
 #define APP_VER_MAJOR       1
-#define APP_VER_MINOR       4
+#define APP_VER_MINOR       5
 #define APP_VER_PATCH       0
 
 #define IDI_APPICON         101
@@ -77,7 +77,7 @@
 
 #define UPD_HOST            L"api.github.com"
 #define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.4.0"
+#define UPD_UA              L"Aspire7ProRGB/1.5.0"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -122,8 +122,9 @@
 
 /* Base client dimensions at 96 DPI. */
 #define WIN_W               360
-#define WIN_H_BASE          442
+#define WIN_H_BASE          508
 #define WIN_H_CONTROL       410
+#define RAINBOW_EXTRA_H     42
 #define PICKER_EXTRA_H      72
 #define SLOT_COUNT          6
 
@@ -173,6 +174,174 @@ enum {
 };
 
 enum {
+    LANG_EN = 0,
+    LANG_ID = 1
+};
+
+enum {
+    STR_TAB_CONTROL = 0,
+    STR_TAB_SETTINGS,
+    STR_MODE,
+    STR_MODE_STATIC,
+    STR_MODE_BREATHE,
+    STR_MODE_RAINBOW,
+    STR_MODE_MUSIC,
+    STR_MODE_AMBIENT,
+    STR_MODE_OFF,
+    STR_HINT_STATIC,
+    STR_HINT_BREATHE,
+    STR_HINT_RAINBOW,
+    STR_HINT_MUSIC,
+    STR_HINT_AMBIENT,
+    STR_HINT_OFF,
+    STR_ST_STATIC,
+    STR_ST_BREATHE,
+    STR_ST_RAINBOW,
+    STR_ST_MUSIC,
+    STR_ST_AUDIO_WAIT,
+    STR_ST_AMBIENT,
+    STR_ST_OFF,
+    STR_ST_FN_SYNC,
+    STR_ST_FADING,
+    STR_ST_DIMMED,
+    STR_ST_ASLEEP,
+    STR_ST_KB_UNAVAIL,
+    STR_COLOR,
+    STR_AUTO,
+    STR_EDIT,
+    STR_RESET,
+    STR_HUE,
+    STR_SATURATION,
+    STR_OFF_RESUME,
+    STR_SLIDER_BRIGHT,
+    STR_SLIDER_BREATHE,
+    STR_SLIDER_SPEED,
+    STR_SLIDER_MUSIC,
+    STR_SLIDER_SMOOTH,
+    STR_IDLE_TITLE,
+    STR_IDLE_DESC,
+    STR_IDLE_DIS,
+    STR_IDLE_DIM,
+    STR_IDLE_OFF,
+    STR_WAIT_TIME,
+    STR_THERMAL_TITLE,
+    STR_THERMAL_ECO,
+    STR_THERMAL_BAL,
+    STR_THERMAL_FULL,
+    STR_THERMAL_DESC_ECO,
+    STR_THERMAL_DESC_BAL,
+    STR_THERMAL_DESC_FULL,
+    STR_LANG_TITLE,
+    STR_STARTUP,
+    STR_HOTKEYS,
+    STR_HOTKEYS_BUSY,
+    STR_UPDATES,
+    STR_CHECK_NOW,
+    STR_CHECKING,
+    STR_UP_TO_DATE,
+    STR_OFFLINE,
+    STR_DL_START,
+    STR_DL_FAIL,
+    STR_UPD_AVAIL_FMT,
+    STR_UPD_CUR_FMT,
+    STR_UPD_WHATS_NEW,
+    STR_UPD_NOTES_FALLBACK,
+    STR_UPD_LATER,
+    STR_UPD_NOW,
+    STR_UPD_DOWNLOADING,
+    STR_UPD_BALLOON_TITLE,
+    STR_UPD_BALLOON_FMT,
+    STR_FOOTER_HIDE,
+    STR_CREDIT,
+    STR_OPEN,
+    STR_EXIT,
+    STR_COUNT
+};
+
+static const WCHAR *kStr[STR_COUNT][2] = {
+    { L"Control",                                     L"Kontrol" },
+    { L"Settings",                                    L"Pengaturan" },
+    { L"Mode",                                        L"Mode" },
+    { L"Static",                                      L"Statis" },
+    { L"Slow Breathe",                                L"Napas Lambat" },
+    { L"Slow Rainbow",                                L"Pelangi Lambat" },
+    { L"Music Sync",                                  L"Sinkronisasi Musik" },
+    { L"Screen Ambient",                              L"Ambien Layar" },
+    { L"Off",                                         L"Mati" },
+    { L"Steady single color",                         L"Satu warna tetap" },
+    { L"Calm fade in and out",                        L"Memudar masuk dan keluar secara halus" },
+    { L"Gradual full-color transition",               L"Peralihan warna penuh secara bertahap" },
+    { L"Pulses smoothly with system audio",           L"Berdenyut halus mengikuti audio sistem" },
+    { L"Matches the color on your screen",            L"Menyesuaikan warna pada layar Anda" },
+    { L"Backlight off with near-zero resource use",   L"Lampu mati dengan penggunaan daya minimal" },
+    { L"Static",                                      L"Statis" },
+    { L"Breathing",                                   L"Bernapas" },
+    { L"Color cycle",                                 L"Siklus warna" },
+    { L"Listening",                                   L"Mendengarkan" },
+    { L"Waiting for audio",                           L"Menunggu audio" },
+    { L"Matching screen",                             L"Menyesuaikan layar" },
+    { L"Backlight off",                               L"Lampu mati" },
+    { L"Using Fn + *",                                L"Menggunakan Fn + *" },
+    { L"Fading off",                                  L"Memudar mati" },
+    { L"Dimmed",                                      L"Redup" },
+    { L"Asleep",                                      L"Siaga" },
+    { L"Keyboard unavailable",                        L"Papan ketik tidak tersedia" },
+    { L"Color",                                       L"Warna" },
+    { L"Auto",                                        L"Otomatis" },
+    { L"Edit",                                        L"Ubah" },
+    { L"Reset",                                       L"Atur Ulang" },
+    { L"Hue",                                         L"Rona" },
+    { L"Saturation",                                  L"Saturasi" },
+    { L"Press Fn + * or select a mode to resume",     L"Tekan Fn + * atau pilih mode untuk melanjutkan" },
+    { L"Brightness",                                  L"Kecerahan" },
+    { L"Breathe cycle",                               L"Siklus napas" },
+    { L"Cycle speed",                                 L"Kecepatan siklus" },
+    { L"Music sensitivity",                           L"Sensitivitas musik" },
+    { L"Smoothing",                                   L"Kehalusan" },
+    { L"Idle backlight",                              L"Lampu saat tidak aktif" },
+    { L"Fades after keyboard inactivity (Music and Ambient stay on)",
+                                                      L"Memudar saat papan ketik diam (Musik dan Ambien tetap aktif)" },
+    { L"Disabled",                                    L"Nonaktif" },
+    { L"Auto-Dim",                                    L"Redup Otomatis" },
+    { L"Auto-Off",                                    L"Mati Otomatis" },
+    { L"Wait time",                                   L"Waktu tunggu" },
+    { L"LED thermal care",                            L"Perlindungan suhu LED" },
+    { L"Eco",                                         L"Hemat" },
+    { L"Balanced",                                    L"Seimbang" },
+    { L"Full",                                        L"Penuh" },
+    { L"Softer brightness to keep keys coolest",      L"Kecerahan lebih lembut agar tombol tetap sejuk" },
+    { L"Limits bright heat while keeping pure red vivid",
+                                                      L"Membatasi panas warna terang sambil menjaga merah tetap tegas" },
+    { L"Higher brightness with gentle dim after 10 min",
+                                                      L"Kecerahan lebih tinggi dengan peredupan lembut setelah 10 menit" },
+    { L"Language",                                    L"Bahasa" },
+    { L"Start with Windows",                          L"Mulai bersama Windows" },
+    { L"Ctrl+Alt+K mode \u00B7 C color \u00B7 O off", L"Ctrl+Alt+K mode \u00B7 C warna \u00B7 O mati" },
+    { L"Shortcuts are used by another application",   L"Pintasan sedang digunakan oleh aplikasi lain" },
+    { L"Updates",                                     L"Pembaruan" },
+    { L"Check now",                                   L"Periksa sekarang" },
+    { L"Checking...",                                 L"Memeriksa..." },
+    { L"Up to date",                                  L"Versi terbaru" },
+    { L"Offline",                                     L"Luring" },
+    { L"Downloading update...",                       L"Mengunduh pembaruan..." },
+    { L"Download failed",                             L"Unduhan gagal" },
+    { L"Update available (%ls)",                      L"Pembaruan tersedia (%ls)" },
+    { L"Current version: v" APP_VERSION,              L"Versi saat ini: v" APP_VERSION },
+    { L"What is new",                                 L"Pembaruan terbaru" },
+    { L"Performance and stability improvements.",     L"Peningkatan kinerja dan stabilitas." },
+    { L"Later",                                       L"Nanti" },
+    { L"Update now",                                  L"Perbarui sekarang" },
+    { L"Downloading...",                              L"Mengunduh..." },
+    { L"Update available",                            L"Pembaruan tersedia" },
+    { L"Version %ls is ready to install",             L"Versi %ls siap dipasang" },
+    { L"Close hides to tray",                         L"Tutup akan menyembunyikan ke baki sistem" },
+    { L"Aspire 7 Pro RGB v" APP_VERSION L" \u00B7 Created by lghtnglly",
+                                                      L"Aspire 7 Pro RGB v" APP_VERSION L" \u00B7 Dibuat oleh lghtnglly" },
+    { L"Open",                                        L"Buka" },
+    { L"Exit",                                        L"Keluar" }
+};
+
+enum {
     HIT_NONE = 0,
     HIT_TAB_CONTROL,
     HIT_TAB_SETTINGS,
@@ -193,6 +362,7 @@ enum {
     HIT_PICKER_HUE,
     HIT_PICKER_SAT,
     HIT_SLIDER_CTX,
+    HIT_SLIDER_RAINBOW_BRIGHT,
     HIT_IDLE_DIS,
     HIT_IDLE_DIM,
     HIT_IDLE_OFF,
@@ -202,6 +372,8 @@ enum {
     HIT_THERMAL_ECO,
     HIT_THERMAL_BAL,
     HIT_THERMAL_FULL,
+    HIT_LANG_EN,
+    HIT_LANG_ID,
     HIT_TOGGLE_STARTUP,
     HIT_TOGGLE_HOTKEY,
     HIT_TOGGLE_AUTOUPD,
@@ -346,9 +518,11 @@ typedef struct {
     unsigned char base_r, base_g, base_b;
     int breathe_ds;     /* 40..150 -> 4.0..15.0 s */
     int rainbow_s;      /* 15..60  -> 15..60 s    */
+    int rainbow_bright; /* 20..100 -> 20..100%    */
     int music_sens;     /* 10..100 -> 10..100%    */
     int ambient_smooth; /* 10..100 -> 10..100%    */
     int static_bright;  /* 20..100 -> 20..100%    */
+    int lang;           /* 0=English, 1=Bahasa Indonesia */
     int idle_mode;      /* 0=disabled, 1=dim, 2=off */
     int idle_sec;       /* 1..300 s */
     int thermal_mode;   /* 0=eco, 1=balanced, 2=full */
@@ -387,6 +561,12 @@ typedef struct {
 
 static AppState g_app;
 
+static const WCHAR *tr(int id) {
+    int l = (g_app.lang == LANG_ID) ? LANG_ID : LANG_EN;
+    if (id < 0 || id >= STR_COUNT) return L"";
+    return kStr[id][l];
+}
+
 static int S(int px) {
     return MulDiv(px, (int)g_app.dpi, 96);
 }
@@ -410,7 +590,10 @@ static void trim_memory(void) {
 static int cur_win_h(void) {
     if (g_app.upd.show_modal) return WIN_H_BASE;
     if (g_app.tab == TAB_CONTROL) {
-        return g_app.picker_open ? (WIN_H_CONTROL + PICKER_EXTRA_H) : WIN_H_CONTROL;
+        int h = WIN_H_CONTROL;
+        if (g_app.picker_open) h += PICKER_EXTRA_H;
+        if (g_app.mode == MODE_RAINBOW) h += RAINBOW_EXTRA_H;
+        return h;
     }
     return WIN_H_BASE;
 }
@@ -794,13 +977,13 @@ static float audio_poll_level(void) {
     if (!g_app.audio.active) {
         if (GetTickCount64() >= g_app.audio.retry_after_ms) audio_start();
         if (!g_app.audio.active) {
-            g_app.status_text = L"Waiting for audio";
+            g_app.status_text = tr(STR_ST_AUDIO_WAIT);
             g_app.audio.env *= 0.80f;
             return powf(g_app.audio.env, 1.8f);
         }
     }
 
-    g_app.status_text = L"Listening";
+    g_app.status_text = tr(STR_ST_MUSIC);
 
     hr = IAudioCaptureClient_GetNextPacketSize(g_app.audio.capture, &packet_len);
     if (FAILED(hr)) goto dev_lost;
@@ -873,7 +1056,7 @@ static float audio_poll_level(void) {
 dev_lost:
     audio_stop();
     g_app.audio.retry_after_ms = GetTickCount64() + 1500;
-    g_app.status_text = L"Waiting for audio";
+    g_app.status_text = tr(STR_ST_AUDIO_WAIT);
     return 0.0f;
 }
 
@@ -1130,10 +1313,10 @@ static DWORD WINAPI update_check_thread(LPVOID param) {
                 g_app.upd.notes[511] = L'\0';
                 snprintf(g_app.upd.dl_url, sizeof(g_app.upd.dl_url), "%s", url);
                 g_app.upd.status = UPD_AVAILABLE;
-                swprintf(g_app.upd.status_msg, 64, L"Update available: %ls", g_app.upd.version);
+                swprintf(g_app.upd.status_msg, 64, L"%ls", g_app.upd.version);
             } else {
                 g_app.upd.status = UPD_UPTODATE;
-                swprintf(g_app.upd.status_msg, 64, L"Up to date (v%ls)", APP_VERSION);
+                wcsncpy(g_app.upd.status_msg, tr(STR_UP_TO_DATE), 63);
             }
         } else {
             ok = 0;
@@ -1143,7 +1326,7 @@ static DWORD WINAPI update_check_thread(LPVOID param) {
 done:
     if (!ok) {
         g_app.upd.status = UPD_ERROR;
-        wcsncpy(g_app.upd.status_msg, L"Offline", 63);
+        wcsncpy(g_app.upd.status_msg, tr(STR_OFFLINE), 63);
     }
     if (body) free(body);
     if (req) WinHttpCloseHandle(req);
@@ -1157,7 +1340,7 @@ done:
 static void start_update_check(int manual) {
     if (InterlockedCompareExchange(&g_app.upd.busy, 1, 0) != 0) return;
     g_app.upd.status = UPD_CHECKING;
-    wcsncpy(g_app.upd.status_msg, L"Checking...", 63);
+    wcsncpy(g_app.upd.status_msg, tr(STR_CHECKING), 63);
     if (g_app.hwnd) InvalidateRect(g_app.hwnd, NULL, FALSE);
     HANDLE th = CreateThread(NULL, 0, update_check_thread, (LPVOID)(INT_PTR)manual, 0, NULL);
     if (th) CloseHandle(th);
@@ -1243,7 +1426,7 @@ done:
 static void start_update_download(void) {
     if (InterlockedCompareExchange(&g_app.upd.busy, 1, 0) != 0) return;
     g_app.upd.status = UPD_DOWNLOAD;
-    wcsncpy(g_app.upd.status_msg, L"Downloading update...", 63);
+    wcsncpy(g_app.upd.status_msg, tr(STR_DL_START), 63);
     if (g_app.hwnd) InvalidateRect(g_app.hwnd, NULL, FALSE);
     HANDLE th = CreateThread(NULL, 0, update_download_thread, NULL, 0, NULL);
     if (th) CloseHandle(th);
@@ -1378,9 +1561,11 @@ static void load_settings(void) {
     g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", GetBValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.breathe_ds     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"breathe_ds", 70, g_app.ini_path), 40, 150);
     g_app.rainbow_s      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_s", 30, g_app.ini_path), 15, 60);
+    g_app.rainbow_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_bright", 100, g_app.ini_path), 20, 100);
     g_app.music_sens     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"music_sens", 60, g_app.ini_path), 10, 100);
     g_app.ambient_smooth = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_smooth", 60, g_app.ini_path), 10, 100);
     g_app.static_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"static_bright", 100, g_app.ini_path), 20, 100);
+    g_app.lang           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"lang", LANG_EN, g_app.ini_path), 0, 1);
     g_app.idle_mode      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"idle_mode", IDLE_OFF, g_app.ini_path), 0, 2);
     g_app.idle_sec       = kIdleStops[idle_stop_index(clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"idle_sec", 30, g_app.ini_path), 1, 300))];
     g_app.thermal_mode   = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"thermal_mode", THERMAL_BALANCED, g_app.ini_path), 0, 2);
@@ -1409,9 +1594,11 @@ static void save_settings(void) {
     write_ini_int(L"b", g_app.base_b);
     write_ini_int(L"breathe_ds", g_app.breathe_ds);
     write_ini_int(L"rainbow_s", g_app.rainbow_s);
+    write_ini_int(L"rainbow_bright", g_app.rainbow_bright);
     write_ini_int(L"music_sens", g_app.music_sens);
     write_ini_int(L"ambient_smooth", g_app.ambient_smooth);
     write_ini_int(L"static_bright", g_app.static_bright);
+    write_ini_int(L"lang", g_app.lang);
     write_ini_int(L"idle_mode", g_app.idle_mode);
     write_ini_int(L"idle_sec", g_app.idle_sec);
     write_ini_int(L"thermal_mode", g_app.thermal_mode);
@@ -1478,12 +1665,12 @@ static HICON create_fallback_icon(unsigned char r, unsigned char g, unsigned cha
 
 static const WCHAR *mode_name(int mode) {
     switch (mode) {
-    case MODE_STATIC:  return L"Static";
-    case MODE_MUSIC:   return L"Music Sync";
-    case MODE_BREATHE: return L"Slow Breathe";
-    case MODE_RAINBOW: return L"Slow Rainbow";
-    case MODE_AMBIENT: return L"Screen Ambient";
-    default:           return L"Off";
+    case MODE_STATIC:  return tr(STR_MODE_STATIC);
+    case MODE_MUSIC:   return tr(STR_MODE_MUSIC);
+    case MODE_BREATHE: return tr(STR_MODE_BREATHE);
+    case MODE_RAINBOW: return tr(STR_MODE_RAINBOW);
+    case MODE_AMBIENT: return tr(STR_MODE_AMBIENT);
+    default:           return tr(STR_MODE_OFF);
     }
 }
 
@@ -1585,6 +1772,8 @@ static void set_frame_timer(int interval_ms) {
     g_app.timer_interval = interval_ms;
 }
 
+static void compute_layout(void);
+
 static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
     int prev_mode = g_app.mode;
     g_app.mode = clamp_int(new_mode, MODE_OFF, MODE_STATIC);
@@ -1604,8 +1793,8 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
         if (touch_ec_off) ec_led_off();
         else { g_app.ec.cur_r = g_app.ec.cur_g = g_app.ec.cur_b = 0; g_app.ec.has_prev = 0; }
         g_app.status_text = touch_ec_off
-            ? (g_app.ec.fn_set ? L"Backlight off" : L"Keyboard unavailable")
-            : L"Using Fn + *";
+            ? (g_app.ec.fn_set ? tr(STR_ST_OFF) : tr(STR_ST_KB_UNAVAIL))
+            : tr(STR_ST_FN_SYNC);
         sync_raw_input_registration();
         trim_memory();
     } else {
@@ -1616,24 +1805,24 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
             ec_send_rgb((unsigned char)lround(sc * (double)g_app.base_r),
                         (unsigned char)lround(sc * (double)g_app.base_g),
                         (unsigned char)lround(sc * (double)g_app.base_b), 1);
-            g_app.status_text = g_app.ec.fn_set ? L"Static" : L"Keyboard unavailable";
+            g_app.status_text = g_app.ec.fn_set ? tr(STR_ST_STATIC) : tr(STR_ST_KB_UNAVAIL);
         } else if (g_app.mode == MODE_BREATHE) {
             ec_send_rgb(0, 0, 0, 1);
-            g_app.status_text = g_app.ec.fn_set ? L"Breathing" : L"Keyboard unavailable";
+            g_app.status_text = g_app.ec.fn_set ? tr(STR_ST_BREATHE) : tr(STR_ST_KB_UNAVAIL);
         } else if (g_app.mode == MODE_RAINBOW) {
-            g_app.status_text = g_app.ec.fn_set ? L"Color cycle" : L"Keyboard unavailable";
+            g_app.status_text = g_app.ec.fn_set ? tr(STR_ST_RAINBOW) : tr(STR_ST_KB_UNAVAIL);
         } else if (g_app.mode == MODE_AMBIENT) {
             ambient_start();
             g_app.ambient.r = (float)g_app.base_r;
             g_app.ambient.g = (float)g_app.base_g;
             g_app.ambient.b = (float)g_app.base_b;
-            g_app.status_text = g_app.ec.fn_set ? L"Matching screen" : L"Keyboard unavailable";
+            g_app.status_text = g_app.ec.fn_set ? tr(STR_ST_AMBIENT) : tr(STR_ST_KB_UNAVAIL);
         } else if (g_app.mode == MODE_MUSIC) {
             ec_send_rgb(0, 0, 0, 1);
             audio_start();
             g_app.status_text = g_app.ec.fn_set
-                ? (g_app.audio.active ? L"Listening" : L"Waiting for audio")
-                : L"Keyboard unavailable";
+                ? (g_app.audio.active ? tr(STR_ST_MUSIC) : tr(STR_ST_AUDIO_WAIT))
+                : tr(STR_ST_KB_UNAVAIL);
         }
         sync_raw_input_registration();
         set_frame_timer(FRAME_MS);
@@ -1644,7 +1833,11 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
         g_app.settings_dirty = 1;
         save_settings();
     }
-    if (g_app.hwnd) InvalidateRect(g_app.hwnd, NULL, FALSE);
+    if (g_app.hwnd) {
+        resize_window_to_state();
+        compute_layout();
+        InvalidateRect(g_app.hwnd, NULL, FALSE);
+    }
 }
 
 static void apply_mode(int new_mode, int persist) {
@@ -1704,17 +1897,17 @@ static void on_frame_tick(void) {
                     g_app.idle_state = IDLE_STATE_OFF;
                     ec_led_off();
                     set_frame_timer(0); /* Stop timer completely — WM_INPUT wakes directly! */
-                    g_app.status_text = L"Asleep";
+                    g_app.status_text = tr(STR_ST_ASLEEP);
                     trim_memory();
                     if (IsWindowVisible(g_app.hwnd)) InvalidateRect(g_app.hwnd, NULL, FALSE);
                     return;
                 }
-                g_app.status_text = L"Fading off";
+                g_app.status_text = tr(STR_ST_FADING);
             } else {
                 g_app.idle_state = IDLE_STATE_DIMMED;
                 g_app.idle_fade -= (1.0f - 0.15f) * (dt_s / FADE_OUT_DIM_S);
                 if (g_app.idle_fade < 0.15f) g_app.idle_fade = 0.15f;
-                g_app.status_text = L"Dimmed";
+                g_app.status_text = tr(STR_ST_DIMMED);
             }
         } else {
             g_app.idle_state = IDLE_STATE_ACTIVE;
@@ -1734,7 +1927,7 @@ static void on_frame_tick(void) {
         g = (unsigned char)lround(scale * (double)g_app.base_g);
         b = (unsigned char)lround(scale * (double)g_app.base_b);
         if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
-            g_app.status_text = L"Static";
+            g_app.status_text = tr(STR_ST_STATIC);
     } else if (g_app.mode == MODE_BREATHE) {
         double elapsed_ms, dur_ms, phase, wave, level;
         elapsed_ms = (double)(now_qpc.QuadPart - g_app.anim_start.QuadPart) * 1000.0
@@ -1747,23 +1940,24 @@ static void on_frame_tick(void) {
         g = (unsigned char)lround(level * (double)g_app.base_g);
         b = (unsigned char)lround(level * (double)g_app.base_b);
         if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
-            g_app.status_text = L"Breathing";
+            g_app.status_text = tr(STR_ST_BREATHE);
     } else if (g_app.mode == MODE_RAINBOW) {
-        double elapsed_ms, dur_ms;
+        double elapsed_ms, dur_ms, rb_scale;
         float hue, rf, gf, bf;
         elapsed_ms = (double)(now_qpc.QuadPart - g_app.anim_start.QuadPart) * 1000.0
                      / (double)g_app.qpc_freq.QuadPart;
         dur_ms = (double)g_app.rainbow_s * 1000.0;
         hue = (float)(fmod(elapsed_ms, dur_ms) / dur_ms * 360.0);
         hsv_to_rgb_f(hue, 1.0f, 1.0f, &rf, &gf, &bf);
-        r = (unsigned char)lround(pow((double)rf, 2.2) * 255.0 * (double)g_app.idle_fade);
-        g = (unsigned char)lround(pow((double)gf, 2.2) * 255.0 * (double)g_app.idle_fade);
-        b = (unsigned char)lround(pow((double)bf, 2.2) * 255.0 * (double)g_app.idle_fade);
+        rb_scale = ((double)g_app.rainbow_bright / 100.0) * (double)g_app.idle_fade;
+        r = (unsigned char)lround(pow((double)rf, 2.2) * 255.0 * rb_scale);
+        g = (unsigned char)lround(pow((double)gf, 2.2) * 255.0 * rb_scale);
+        b = (unsigned char)lround(pow((double)bf, 2.2) * 255.0 * rb_scale);
         if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
-            g_app.status_text = L"Color cycle";
+            g_app.status_text = tr(STR_ST_RAINBOW);
     } else if (g_app.mode == MODE_AMBIENT) {
         ambient_sample(&r, &g, &b);
-        if (g_app.ec.fn_set) g_app.status_text = L"Matching screen";
+        if (g_app.ec.fn_set) g_app.status_text = tr(STR_ST_AMBIENT);
     } else if (g_app.mode == MODE_MUSIC) {
         double level = (double)audio_poll_level();
         r = (unsigned char)lround(level * (double)g_app.base_r);
@@ -1855,10 +2049,15 @@ static void compute_layout(void) {
 
         if (g_app.mode != MODE_OFF) {
             SetRect(&g_app.rc_ctrl[HIT_SLIDER_CTX], cx, S(317) + extra, cx + cw, S(341) + extra);
+            if (g_app.mode == MODE_RAINBOW) {
+                SetRect(&g_app.rc_ctrl[HIT_SLIDER_RAINBOW_BRIGHT],
+                        cx, S(359) + extra, cx + cw, S(383) + extra);
+            }
         }
     } else {
         /* Idle power saving */
         int iy = S(98), ih = S(26), iw3 = (cw - gap * 2) / 3;
+        int iw2 = (cw - gap) / 2;
         SetRect(&g_app.rc_ctrl[HIT_IDLE_DIS], cx, iy, cx + iw3, iy + ih);
         SetRect(&g_app.rc_ctrl[HIT_IDLE_DIM], cx + iw3 + gap, iy, cx + iw3 * 2 + gap, iy + ih);
         SetRect(&g_app.rc_ctrl[HIT_IDLE_OFF], cx + (iw3 + gap) * 2, iy, cx + cw, iy + ih);
@@ -1875,11 +2074,15 @@ static void compute_layout(void) {
             SetRect(&g_app.rc_ctrl[HIT_THERMAL_FULL], cx + (iw3 + gap) * 2, ty, cx + cw, ty + th);
         }
 
+        /* Language selector (English | Indonesia) */
+        SetRect(&g_app.rc_ctrl[HIT_LANG_EN], cx, S(308), cx + iw2, S(334));
+        SetRect(&g_app.rc_ctrl[HIT_LANG_ID], cx + iw2 + gap, S(308), cx + cw, S(334));
+
         /* Toggles & Update check */
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_STARTUP], cx + cw - S(40), S(292), cx + cw, S(312));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_HOTKEY],  cx + cw - S(40), S(325), cx + cw, S(345));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(40), S(358), cx + cw, S(378));
-        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(132), S(358), cx + cw - S(48), S(378));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_STARTUP], cx + cw - S(40), S(350), cx + cw, S(370));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_HOTKEY],  cx + cw - S(40), S(380), cx + cw, S(400));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(40), S(410), cx + cw, S(430));
+        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(142), S(410), cx + cw - S(48), S(430));
     }
 
     SetRect(&g_app.rc_ctrl[HIT_EXIT], pad + inner_w - S(68), wh - S(40), pad + inner_w, wh - S(12));
@@ -2024,8 +2227,9 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     int uses_base = (g_app.mode != MODE_RAINBOW && g_app.mode != MODE_AMBIENT);
     int extra = g_app.picker_open ? S(PICKER_EXTRA_H) : 0;
 
-    static const WCHAR *kModeLabels[6] = {
-        L"Static", L"Slow Breathe", L"Slow Rainbow", L"Music Sync", L"Screen Ambient", L"Off"
+    const WCHAR *kModeLabels[6] = {
+        tr(STR_MODE_STATIC), tr(STR_MODE_BREATHE), tr(STR_MODE_RAINBOW),
+        tr(STR_MODE_MUSIC), tr(STR_MODE_AMBIENT), tr(STR_MODE_OFF)
     };
     static const int kModeIds[6] = {
         HIT_MODE_STATIC, HIT_MODE_BREATHE, HIT_MODE_RAINBOW,
@@ -2038,12 +2242,12 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     const WCHAR *hint = L"";
 
     switch (g_app.mode) {
-    case MODE_STATIC:  hint = L"Steady single color"; break;
-    case MODE_MUSIC:   hint = L"Pulses smoothly with system audio"; break;
-    case MODE_BREATHE: hint = L"Calm fade in and out"; break;
-    case MODE_RAINBOW: hint = L"Gradual full-color transition"; break;
-    case MODE_AMBIENT: hint = L"Matches the color on your screen"; break;
-    default:           hint = L"Backlight off with near-zero resource use"; break;
+    case MODE_STATIC:  hint = tr(STR_HINT_STATIC); break;
+    case MODE_MUSIC:   hint = tr(STR_HINT_MUSIC); break;
+    case MODE_BREATHE: hint = tr(STR_HINT_BREATHE); break;
+    case MODE_RAINBOW: hint = tr(STR_HINT_RAINBOW); break;
+    case MODE_AMBIENT: hint = tr(STR_HINT_AMBIENT); break;
+    default:           hint = tr(STR_HINT_OFF); break;
     }
 
     /* Live preview capsule */
@@ -2061,7 +2265,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SelectObject(hdc, g_app.font_small);
     SetTextColor(hdc, COL_SECONDARY);
     SetRect(&rc, cx + S(124), S(54), cx + cw, S(84));
-    DrawTextW(hdc, g_app.status_text ? g_app.status_text : L"Ready", -1, &rc,
+    DrawTextW(hdc, g_app.status_text ? g_app.status_text : tr(STR_ST_OFF), -1, &rc,
               DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
 
     /* Card 1: Modes */
@@ -2071,7 +2275,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, COL_SECONDARY);
     SetRect(&rc, cx, S(100), cx + cw, S(118));
-    DrawTextW(hdc, L"Mode", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_MODE), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
     for (i = 0; i < 6; i++) {
@@ -2098,15 +2302,15 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, uses_base ? COL_SECONDARY : COL_MUTED);
     SetRect(&rc, cx, S(220), cx + S(110), S(238));
-    DrawTextW(hdc, L"Base color", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_COLOR), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
-    SetRect(&rc, cx + S(110), S(220), cx + cw - S(54), S(238));
+    SetRect(&rc, cx + S(110), S(220), cx + cw - S(68), S(238));
     if (uses_base) {
         swprintf(buf, 64, L"#%02X%02X%02X", g_app.base_r, g_app.base_g, g_app.base_b);
         DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
     } else {
-        DrawTextW(hdc, L"Auto", -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+        DrawTextW(hdc, tr(STR_AUTO), -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
     }
 
     {
@@ -2115,7 +2319,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         COLORREF border = g_app.picker_open ? accent : COL_BORDER;
         draw_round_box(hdc, &g_app.rc_ctrl[HIT_CUSTOM], S(4), fill, border);
         SetTextColor(hdc, g_app.picker_open ? COL_TEXT : COL_SECONDARY);
-        DrawTextW(hdc, L"Edit", -1, &g_app.rc_ctrl[HIT_CUSTOM],
+        DrawTextW(hdc, tr(STR_EDIT), -1, &g_app.rc_ctrl[HIT_CUSTOM],
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
 
@@ -2138,54 +2342,57 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_MUTED);
         SetRect(&rc, cx, S(274), cx + S(120), S(290));
-        swprintf(buf, 64, L"Hue  %d\u00B0", (int)lroundf(g_app.picker_hue));
+        swprintf(buf, 64, L"%ls  %d\u00B0", tr(STR_HUE), (int)lroundf(g_app.picker_hue));
         DrawTextW(hdc, buf, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
         draw_round_box(hdc, &g_app.rc_ctrl[HIT_RESET_SLOTS], S(4),
                        g_app.hover_id == HIT_RESET_SLOTS ? COL_HOVER : RGB(24, 24, 28), COL_BORDER);
         SetTextColor(hdc, COL_SECONDARY);
-        DrawTextW(hdc, L"Reset", -1, &g_app.rc_ctrl[HIT_RESET_SLOTS],
+        DrawTextW(hdc, tr(STR_RESET), -1, &g_app.rc_ctrl[HIT_RESET_SLOTS],
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         draw_spectrum_bar(hdc, &g_app.rc_ctrl[HIT_PICKER_HUE], 0);
 
         SetTextColor(hdc, COL_MUTED);
         SetRect(&rc, cx, S(312), cx + cw, S(325));
-        DrawTextW(hdc, L"Saturation", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        DrawTextW(hdc, tr(STR_SATURATION), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         swprintf(buf, 64, L"%d%%", (int)lroundf(g_app.picker_sat * 100.0f));
         DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
         draw_spectrum_bar(hdc, &g_app.rc_ctrl[HIT_PICKER_SAT], 1);
     }
 
-    /* Card 3: Contextual slider */
-    SetRect(&card, pad, S(288) + extra, pad + inner_w, S(352) + extra);
-    draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
+    /* Card 3: Contextual slider(s) */
+    {
+        int rb_extra = (g_app.mode == MODE_RAINBOW) ? S(RAINBOW_EXTRA_H) : 0;
+        SetRect(&card, pad, S(288) + extra, pad + inner_w, S(352) + extra + rb_extra);
+        draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
+    }
 
     if (g_app.mode == MODE_OFF) {
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_MUTED);
-        DrawTextW(hdc, L"Press Fn + * or pick a mode above to resume", -1, &card,
+        DrawTextW(hdc, tr(STR_OFF_RESUME), -1, &card,
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     } else {
         const WCHAR *slabel = L"";
         int sval = 0, smin = 0, smax = 100;
         if (g_app.mode == MODE_STATIC) {
-            slabel = L"Brightness";
+            slabel = tr(STR_SLIDER_BRIGHT);
             sval = g_app.static_bright; smin = 20; smax = 100;
             swprintf(buf, 64, L"%d%%", sval);
         } else if (g_app.mode == MODE_BREATHE) {
-            slabel = L"Breathe cycle";
+            slabel = tr(STR_SLIDER_BREATHE);
             sval = g_app.breathe_ds; smin = 40; smax = 150;
             swprintf(buf, 64, L"%d.%d s", sval / 10, sval % 10);
         } else if (g_app.mode == MODE_RAINBOW) {
-            slabel = L"Cycle speed";
+            slabel = tr(STR_SLIDER_SPEED);
             sval = g_app.rainbow_s; smin = 15; smax = 60;
             swprintf(buf, 64, L"%d s", sval);
         } else if (g_app.mode == MODE_MUSIC) {
-            slabel = L"Music sensitivity";
+            slabel = tr(STR_SLIDER_MUSIC);
             sval = g_app.music_sens; smin = 10; smax = 100;
             swprintf(buf, 64, L"%d%%", sval);
         } else {
-            slabel = L"Smoothing";
+            slabel = tr(STR_SLIDER_SMOOTH);
             sval = g_app.ambient_smooth; smin = 10; smax = 100;
             swprintf(buf, 64, L"%d%%", sval);
         }
@@ -2198,6 +2405,21 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
         draw_slider(hdc, &g_app.rc_ctrl[HIT_SLIDER_CTX], sval, smin, smax, accent,
                     g_app.hover_id == HIT_SLIDER_CTX, g_app.drag_id == HIT_SLIDER_CTX, 1);
+
+        if (g_app.mode == MODE_RAINBOW) {
+            SelectObject(hdc, g_app.font_label);
+            SetTextColor(hdc, COL_SECONDARY);
+            SetRect(&rc, cx, S(338) + extra, cx + cw, S(356) + extra);
+            DrawTextW(hdc, tr(STR_SLIDER_BRIGHT), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            SelectObject(hdc, g_app.font_small);
+            SetTextColor(hdc, COL_TEXT);
+            swprintf(buf, 64, L"%d%%", g_app.rainbow_bright);
+            DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+            draw_slider(hdc, &g_app.rc_ctrl[HIT_SLIDER_RAINBOW_BRIGHT],
+                        g_app.rainbow_bright, 20, 100, accent,
+                        g_app.hover_id == HIT_SLIDER_RAINBOW_BRIGHT,
+                        g_app.drag_id == HIT_SLIDER_RAINBOW_BRIGHT, 1);
+        }
     }
 }
 
@@ -2207,9 +2429,9 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     int cpad = S(12), cx = pad + cpad, cw = inner_w - cpad * 2;
     int i, rad = S(8), brad = S(6);
     int idle_on = (g_app.idle_mode != IDLE_DISABLED);
-    static const WCHAR *kIdleLabels[3] = { L"Disabled", L"Auto-Dim", L"Auto-Off" };
+    const WCHAR *kIdleLabels[3] = { tr(STR_IDLE_DIS), tr(STR_IDLE_DIM), tr(STR_IDLE_OFF) };
     static const int kIdleIds[3] = { HIT_IDLE_DIS, HIT_IDLE_DIM, HIT_IDLE_OFF };
-    static const WCHAR *kThermalLabels[3] = { L"Eco", L"Balanced", L"Full" };
+    const WCHAR *kThermalLabels[3] = { tr(STR_THERMAL_ECO), tr(STR_THERMAL_BAL), tr(STR_THERMAL_FULL) };
     static const int kThermalIds[3] = { HIT_THERMAL_ECO, HIT_THERMAL_BAL, HIT_THERMAL_FULL };
     const WCHAR *th_desc = L"";
 
@@ -2220,12 +2442,11 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, COL_TEXT);
     SetRect(&rc, cx, S(61), cx + cw, S(78));
-    DrawTextW(hdc, L"Idle backlight", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_IDLE_TITLE), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     SelectObject(hdc, g_app.font_small);
     SetTextColor(hdc, COL_MUTED);
     SetRect(&rc, cx, S(78), cx + cw, S(94));
-    DrawTextW(hdc, L"Fades after keyboard idle (Music & Ambient stay on)", -1, &rc,
-              DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_IDLE_DESC), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     for (i = 0; i < 3; i++) {
         int id = kIdleIds[i];
@@ -2241,7 +2462,7 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
 
     SetTextColor(hdc, idle_on ? COL_SECONDARY : COL_MUTED);
     SetRect(&rc, cx, S(132), cx + cw - S(110), S(152));
-    DrawTextW(hdc, L"Wait time", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_WAIT_TIME), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     draw_round_box(hdc, &g_app.rc_ctrl[HIT_IDLE_MINUS], S(4),
                    g_app.hover_id == HIT_IDLE_MINUS ? COL_HOVER : RGB(24, 24, 28), COL_BORDER);
@@ -2266,7 +2487,7 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, COL_TEXT);
     SetRect(&rc, cx, S(203), cx + cw, S(221));
-    DrawTextW(hdc, L"LED thermal care", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_THERMAL_TITLE), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
     for (i = 0; i < 3; i++) {
@@ -2281,48 +2502,66 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
 
-    if (g_app.thermal_mode == THERMAL_ECO)
-        th_desc = L"Softer brightness to keep keys coolest";
-    else if (g_app.thermal_mode == THERMAL_FULL)
-        th_desc = L"Higher brightness with gentle dim after 10 min";
-    else
-        th_desc = L"Limits bright heat while keeping pure red vivid";
+    if (g_app.thermal_mode == THERMAL_ECO)       th_desc = tr(STR_THERMAL_DESC_ECO);
+    else if (g_app.thermal_mode == THERMAL_FULL) th_desc = tr(STR_THERMAL_DESC_FULL);
+    else                                         th_desc = tr(STR_THERMAL_DESC_BAL);
     SetTextColor(hdc, COL_MUTED);
     SetRect(&rc, cx, S(254), cx + cw, S(270));
     DrawTextW(hdc, th_desc, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
-    /* Card 3: Startup, Hotkeys, Updates */
-    SetRect(&card, pad, S(284), pad + inner_w, S(386));
+    /* Card 3: Language + Startup + Hotkeys + Updates */
+    SetRect(&card, pad, S(284), pad + inner_w, S(434));
     draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
 
-    SelectObject(hdc, g_app.font_small);
+    SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, COL_TEXT);
-    SetRect(&rc, cx, S(290), cx + cw - S(50), S(314));
-    DrawTextW(hdc, L"Start with Windows", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    SetRect(&rc, cx, S(289), cx + cw, S(306));
+    DrawTextW(hdc, tr(STR_LANG_TITLE), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+
+    SelectObject(hdc, g_app.font_small);
+    draw_round_box(hdc, &g_app.rc_ctrl[HIT_LANG_EN], brad,
+                   g_app.lang == LANG_EN ? RGB(38, 38, 46) : (g_app.hover_id == HIT_LANG_EN ? COL_HOVER : RGB(24, 24, 28)),
+                   g_app.lang == LANG_EN ? accent : COL_BORDER);
+    SetTextColor(hdc, g_app.lang == LANG_EN ? COL_TEXT : COL_SECONDARY);
+    DrawTextW(hdc, L"English", -1, &g_app.rc_ctrl[HIT_LANG_EN], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+    draw_round_box(hdc, &g_app.rc_ctrl[HIT_LANG_ID], brad,
+                   g_app.lang == LANG_ID ? RGB(38, 38, 46) : (g_app.hover_id == HIT_LANG_ID ? COL_HOVER : RGB(24, 24, 28)),
+                   g_app.lang == LANG_ID ? accent : COL_BORDER);
+    SetTextColor(hdc, g_app.lang == LANG_ID ? COL_TEXT : COL_SECONDARY);
+    DrawTextW(hdc, L"Bahasa Indonesia", -1, &g_app.rc_ctrl[HIT_LANG_ID], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+    SetTextColor(hdc, COL_TEXT);
+    SetRect(&rc, cx, S(348), cx + cw - S(50), S(372));
+    DrawTextW(hdc, tr(STR_STARTUP), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     draw_toggle(hdc, &g_app.rc_ctrl[HIT_TOGGLE_STARTUP], g_app.startup_enabled,
                 accent, g_app.hover_id == HIT_TOGGLE_STARTUP);
 
     SetTextColor(hdc, (g_app.hotkey_enabled && !g_app.hotkey_active) ? RGB(220, 148, 86) : COL_TEXT);
-    SetRect(&rc, cx, S(323), cx + cw - S(46), S(347));
+    SetRect(&rc, cx, S(378), cx + cw - S(46), S(402));
     DrawTextW(hdc, (g_app.hotkey_enabled && !g_app.hotkey_active)
-              ? L"Shortcuts in use by another app"
-              : L"Ctrl+Alt+K mode \u00B7 C color \u00B7 O off", -1, &rc,
+              ? tr(STR_HOTKEYS_BUSY) : tr(STR_HOTKEYS), -1, &rc,
               DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     draw_toggle(hdc, &g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], g_app.hotkey_active,
                 accent, g_app.hover_id == HIT_TOGGLE_HOTKEY);
 
     SetTextColor(hdc, COL_TEXT);
-    SetRect(&rc, cx, S(356), cx + S(160), S(380));
-    DrawTextW(hdc, g_app.upd.status_msg[0] ? g_app.upd.status_msg : L"Updates (v" APP_VERSION L")",
+    SetRect(&rc, cx, S(408), cx + S(150), S(432));
+    DrawTextW(hdc, g_app.upd.status_msg[0] ? g_app.upd.status_msg : tr(STR_UPDATES),
               -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     draw_round_box(hdc, &g_app.rc_ctrl[HIT_CHECK_UPDATE], S(4),
                    g_app.hover_id == HIT_CHECK_UPDATE ? COL_HOVER : RGB(24, 24, 28), COL_BORDER);
     SetTextColor(hdc, COL_SECONDARY);
-    DrawTextW(hdc, L"Check now", -1, &g_app.rc_ctrl[HIT_CHECK_UPDATE],
+    DrawTextW(hdc, tr(STR_CHECK_NOW), -1, &g_app.rc_ctrl[HIT_CHECK_UPDATE],
               DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     draw_toggle(hdc, &g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], g_app.auto_update,
                 accent, g_app.hover_id == HIT_TOGGLE_AUTOUPD);
+
+    /* Subtle formal creator credit */
+    SetTextColor(hdc, COL_MUTED);
+    SetRect(&rc, pad, S(440), pad + inner_w, S(456));
+    DrawTextW(hdc, tr(STR_CREDIT), -1, &rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 
 static void paint_update_modal(HDC hdc, COLORREF accent) {
@@ -2336,20 +2575,20 @@ static void paint_update_modal(HDC hdc, COLORREF accent) {
 
     SelectObject(hdc, g_app.font_title);
     SetTextColor(hdc, COL_TEXT);
-    swprintf(title, 64, L"Update available (%ls)", g_app.upd.version);
+    swprintf(title, 64, tr(STR_UPD_AVAIL_FMT), g_app.upd.version);
     SetRect(&rc, cx, S(90), cx + cw, S(114));
     DrawTextW(hdc, title, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
     SetTextColor(hdc, COL_MUTED);
     SetRect(&rc, cx, S(116), cx + cw, S(132));
-    DrawTextW(hdc, L"Current version: v" APP_VERSION, -1, &rc,
+    DrawTextW(hdc, tr(STR_UPD_CUR_FMT), -1, &rc,
               DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, COL_SECONDARY);
     SetRect(&rc, cx, S(144), cx + cw, S(162));
-    DrawTextW(hdc, L"What's new", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_UPD_WHATS_NEW), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     {
         RECT box = { cx, S(166), cx + cw, S(304) };
@@ -2357,7 +2596,7 @@ static void paint_update_modal(HDC hdc, COLORREF accent) {
         draw_round_box(hdc, &box, S(6), COL_BG, COL_BORDER);
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_SECONDARY);
-        DrawTextW(hdc, g_app.upd.notes[0] ? g_app.upd.notes : L"Performance and stability improvements.",
+        DrawTextW(hdc, g_app.upd.notes[0] ? g_app.upd.notes : tr(STR_UPD_NOTES_FALLBACK),
                   -1, &txt, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL);
     }
 
@@ -2365,13 +2604,13 @@ static void paint_update_modal(HDC hdc, COLORREF accent) {
                    g_app.hover_id == HIT_UPD_LATER ? COL_HOVER : RGB(24, 24, 28), COL_BORDER);
     SelectObject(hdc, g_app.font_text);
     SetTextColor(hdc, COL_SECONDARY);
-    DrawTextW(hdc, L"Later", -1, &g_app.rc_ctrl[HIT_UPD_LATER],
+    DrawTextW(hdc, tr(STR_UPD_LATER), -1, &g_app.rc_ctrl[HIT_UPD_LATER],
               DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 
     draw_round_box(hdc, &g_app.rc_ctrl[HIT_UPD_NOW], S(6),
                    g_app.hover_id == HIT_UPD_NOW ? accent : RGB(38, 48, 60), accent);
     SetTextColor(hdc, COL_TEXT);
-    DrawTextW(hdc, g_app.upd.status == UPD_DOWNLOAD ? L"Downloading..." : L"Update now",
+    DrawTextW(hdc, g_app.upd.status == UPD_DOWNLOAD ? tr(STR_UPD_DOWNLOADING) : tr(STR_UPD_NOW),
               -1, &g_app.rc_ctrl[HIT_UPD_NOW], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 
@@ -2407,9 +2646,9 @@ static void paint_ui(HDC hdc) {
     draw_round_box(hdc, &g_app.rc_ctrl[g_app.tab == TAB_CONTROL ? HIT_TAB_CONTROL : HIT_TAB_SETTINGS],
                    S(6), COL_HOVER, COL_BORDER);
     SetTextColor(hdc, g_app.tab == TAB_CONTROL ? COL_TEXT : COL_SECONDARY);
-    DrawTextW(hdc, L"Control", -1, &g_app.rc_ctrl[HIT_TAB_CONTROL], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_TAB_CONTROL), -1, &g_app.rc_ctrl[HIT_TAB_CONTROL], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     SetTextColor(hdc, g_app.tab == TAB_SETTINGS ? COL_TEXT : COL_SECONDARY);
-    DrawTextW(hdc, L"Settings", -1, &g_app.rc_ctrl[HIT_TAB_SETTINGS], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(hdc, tr(STR_TAB_SETTINGS), -1, &g_app.rc_ctrl[HIT_TAB_SETTINGS], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 
     if (g_app.tab == TAB_CONTROL) paint_control_tab(hdc, pad, inner_w, accent);
     else paint_settings_tab(hdc, pad, inner_w, accent);
@@ -2424,7 +2663,7 @@ static void paint_ui(HDC hdc) {
     SelectObject(hdc, g_app.font_small);
     SetTextColor(hdc, COL_MUTED);
     SetRect(&rc, pad, wh - S(40), pad + inner_w - S(78), wh - S(12));
-    DrawTextW(hdc, L"v" APP_VERSION L"  |  Close hides to tray", -1, &rc,
+    DrawTextW(hdc, tr(STR_FOOTER_HIDE), -1, &rc,
               DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     {
@@ -2433,7 +2672,7 @@ static void paint_ui(HDC hdc) {
                        hov ? COL_EXIT_HOVER : COL_CARD,
                        hov ? COL_EXIT_BORDER : COL_BORDER);
         SetTextColor(hdc, hov ? COL_TEXT : COL_SECONDARY);
-        DrawTextW(hdc, L"Exit", -1, &g_app.rc_ctrl[HIT_EXIT], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        DrawTextW(hdc, tr(STR_EXIT), -1, &g_app.rc_ctrl[HIT_EXIT], DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
 }
 
@@ -2508,6 +2747,10 @@ static void update_slider_from_x(int id, int x) {
             if (v != g_app.ambient_smooth) { g_app.ambient_smooth = v; g_app.settings_dirty = 1; }
         }
         InvalidateRect(g_app.hwnd, NULL, FALSE);
+    } else if (id == HIT_SLIDER_RAINBOW_BRIGHT) {
+        int v = clamp_int(20 + MulDiv(clamped - left, 100 - 20, right - left), 20, 100);
+        if (v != g_app.rainbow_bright) { g_app.rainbow_bright = v; g_app.settings_dirty = 1; }
+        InvalidateRect(g_app.hwnd, NULL, FALSE);
     } else if (id == HIT_SLIDER_IDLE) {
         int idx = clamp_int(MulDiv(clamped - left, IDLE_STOP_COUNT - 1, right - left),
                             0, IDLE_STOP_COUNT - 1);
@@ -2525,16 +2768,16 @@ static void show_tray_menu(void) {
     int cmd;
     if (!menu) return;
 
-    AppendMenuW(menu, MF_STRING, IDM_OPEN, L"Open");
+    AppendMenuW(menu, MF_STRING, IDM_OPEN, tr(STR_OPEN));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_STATIC ? MF_CHECKED : 0),  IDM_MODE_STATIC,  L"Static");
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_BREATHE ? MF_CHECKED : 0), IDM_MODE_BREATHE, L"Slow Breathe");
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_RAINBOW ? MF_CHECKED : 0), IDM_MODE_RAINBOW, L"Slow Rainbow");
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_MUSIC ? MF_CHECKED : 0),   IDM_MODE_MUSIC,   L"Music Sync");
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_AMBIENT ? MF_CHECKED : 0), IDM_MODE_AMBIENT, L"Screen Ambient");
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_OFF ? MF_CHECKED : 0),     IDM_MODE_OFF,     L"Off");
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_STATIC ? MF_CHECKED : 0),  IDM_MODE_STATIC,  tr(STR_MODE_STATIC));
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_BREATHE ? MF_CHECKED : 0), IDM_MODE_BREATHE, tr(STR_MODE_BREATHE));
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_RAINBOW ? MF_CHECKED : 0), IDM_MODE_RAINBOW, tr(STR_MODE_RAINBOW));
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_MUSIC ? MF_CHECKED : 0),   IDM_MODE_MUSIC,   tr(STR_MODE_MUSIC));
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_AMBIENT ? MF_CHECKED : 0), IDM_MODE_AMBIENT, tr(STR_MODE_AMBIENT));
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_OFF ? MF_CHECKED : 0),     IDM_MODE_OFF,     tr(STR_MODE_OFF));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit");
+    AppendMenuW(menu, MF_STRING, IDM_EXIT, tr(STR_EXIT));
 
     GetCursorPos(&pt);
     SetForegroundWindow(g_app.hwnd);
@@ -2668,7 +2911,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_app.tracking_mouse = 1;
         }
 
-        if (g_app.drag_id == HIT_SLIDER_CTX || g_app.drag_id == HIT_SLIDER_IDLE) {
+        if (g_app.drag_id == HIT_SLIDER_CTX || g_app.drag_id == HIT_SLIDER_RAINBOW_BRIGHT || g_app.drag_id == HIT_SLIDER_IDLE) {
             update_slider_from_x(g_app.drag_id, pt.x);
             return 0;
         }
@@ -2749,6 +2992,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             update_picker_from_x(hit, pt.x);
             break;
         case HIT_SLIDER_CTX:
+        case HIT_SLIDER_RAINBOW_BRIGHT:
         case HIT_SLIDER_IDLE:
             g_app.drag_id = hit;
             SetCapture(hwnd);
@@ -2810,6 +3054,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (g_app.mode != MODE_OFF && g_app.idle_state != IDLE_STATE_OFF) on_frame_tick();
             InvalidateRect(hwnd, NULL, FALSE);
+            break;
+        case HIT_LANG_EN:
+        case HIT_LANG_ID:
+            if (g_app.lang != (hit - HIT_LANG_EN)) {
+                g_app.lang = hit - HIT_LANG_EN;
+                g_app.settings_dirty = 1;
+                save_settings();
+                update_tray_icon();
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
             break;
         case HIT_TOGGLE_STARTUP:
             if (startup_set_reg(!g_app.startup_enabled)) g_app.startup_enabled = startup_read_reg();
@@ -2881,6 +3135,14 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (v != g_app.ambient_smooth) { g_app.ambient_smooth = v; changed = 1; }
             }
             if (changed) { g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); }
+        } else if (hit == HIT_SLIDER_RAINBOW_BRIGHT) {
+            int v = clamp_int(g_app.rainbow_bright + d * 5, 20, 100);
+            if (v != g_app.rainbow_bright) {
+                g_app.rainbow_bright = v;
+                g_app.settings_dirty = 1;
+                save_settings();
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
         } else if (hit == HIT_SLIDER_IDLE) {
             int idx = clamp_int(idle_stop_index(g_app.idle_sec) + d, 0, IDLE_STOP_COUNT - 1);
             if (g_app.idle_sec != kIdleStops[idx]) {
@@ -2942,8 +3204,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             compute_layout();
             if (!IsWindowVisible(hwnd)) {
                 WCHAR msg_b[128];
-                swprintf(msg_b, 128, L"Version %ls is ready to install", g_app.upd.version);
-                show_tray_balloon(L"Update available", msg_b);
+                swprintf(msg_b, 128, tr(STR_UPD_BALLOON_FMT), g_app.upd.version);
+                show_tray_balloon(tr(STR_UPD_BALLOON_TITLE), msg_b);
             }
         }
         InvalidateRect(hwnd, NULL, FALSE);
@@ -2951,15 +3213,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_UPDATE_READY:
         if (wp != 0) {
-            WCHAR cmd[MAX_PATH * 3 + 128];
+            WCHAR cmd[MAX_PATH * 3 + 256];
             WCHAR tmp_path[MAX_PATH + 8];
             STARTUPINFOW si;
             PROCESS_INFORMATION pi;
             ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
             ZeroMemory(&pi, sizeof(pi));
             swprintf(tmp_path, MAX_PATH + 8, L"%ls.new", g_app.exe_path);
-            swprintf(cmd, MAX_PATH * 3 + 128,
-                     L"cmd.exe /c ping -n 2 127.0.0.1 >nul & move /y \"%ls\" \"%ls\" & start \"\" \"%ls\"",
+            /* Retry loop (up to 20 attempts) waits for process exit, replaces exe, and relaunches visibly. */
+            swprintf(cmd, MAX_PATH * 3 + 256,
+                     L"cmd.exe /d /c for /L %%i in (1,1,20) do (ping -n 2 127.0.0.1 >nul & move /y \"%ls\" \"%ls\" >nul 2>&1 && (start \"\" \"%ls\" & exit /b 0))",
                      tmp_path, g_app.exe_path, g_app.exe_path);
             save_settings();
             ec_led_off();
@@ -2972,7 +3235,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         g_app.upd.status = UPD_ERROR;
-        wcsncpy(g_app.upd.status_msg, L"Download failed", 63);
+        wcsncpy(g_app.upd.status_msg, tr(STR_DL_FAIL), 63);
         InvalidateRect(hwnd, NULL, FALSE);
         return 0;
 

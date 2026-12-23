@@ -35,7 +35,9 @@
 - **`Fn + *` Sync & Global Hotkeys**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`, plus optional `Ctrl + Alt + K` (cycle modes), `Ctrl + Alt + C` (cycle 6 color slots), and `Ctrl + Alt + O` (instant Off).
 - **Keyboard-Only Idle Auto-Off / Auto-Dim**: Defaults to **Auto-Off** after 30 s (`1–300 s`) with smooth fade-out (~1.5 s) and fade-in on keypress. Uses Win32 Raw Input (keyboard only — mouse/touchpad movement does not wake or reset idle; no key codes are read or logged). Applies to `Static`, `Slow Breathe`, and `Slow Rainbow` while `Music Sync` and `Screen Ambient` stay **always on**.
 - **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
-- **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates with one click (`Update now` or `Later`).
+- **Brightness Control on `Static` & `Slow Rainbow`**: Adjust steady brightness (`20–100%`) in `Static` and pair `Cycle speed` (`15–60 s`) with `Brightness` (`20–100%`) in `Slow Rainbow`.
+- **Formal Bilingual Interface (`English` | `Bahasa Indonesia`)**: Switch language anytime in `Settings`; applies cleanly across the window, tray menu, and update notifications.
+- **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
 - **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, and automatic `rgb_key.ini` persistence next to the executable.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
@@ -55,11 +57,14 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Quick Start
 
-1. Download `rgb_key.exe` from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page.
-2. Place `rgb_key.exe` in any folder (its settings file `rgb_key.ini` is stored next to it).
-3. Run `rgb_key.exe` normally (no administrator prompt required).
-   - Use **`X`** to minimize to the system tray.
-   - Use **`Exit`** (button or tray menu) to turn the backlight off cleanly and quit completely.
+Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
+
+- **Setup Installer (`Aspire7ProRGB_Setup_v1.5.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
+
+Run normally without administrator rights:
+- Use **`X`** to minimize to the system tray.
+- Use **`Exit`** (button or tray menu) to turn the backlight off cleanly and quit completely.
 
 ---
 
@@ -78,6 +83,13 @@ windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-head
 gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
   rgb_key.c rgb_key.res -o rgb_key.exe `
   -lole32 -lcomctl32 -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm
+
+# 3. (Optional) Build the Setup Installer embedding rgb_key.exe and LICENSE
+windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
+  installer.rc -O coff -o installer.res
+gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
+  installer.c installer.res -o Aspire7ProRGB_Setup_v1.5.0.exe `
+  -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
 ```
 
 *(Note: Do not use a legacy 32-bit `mingw32` GCC, as `InsydeDCHU.dll` is x64.)*
@@ -91,6 +103,8 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 | `CHANGELOG.md` | Release history |
 | `rgb_key.c` | Main Win32 C application (modes, WASAPI loopback, ambient capture, UI, updater) |
 | `rgb_key.rc` | Resource script for embedded `assets/app.ico` and version info |
+| `installer.c` | Native Win32 bilingual Setup Installer & built-in uninstaller (`--uninstall`) |
+| `installer.rc` | Resource script embedding `app.ico`, `rgb_key.exe`, and `LICENSE` |
 | `assets/logo.png` | 512×512 RGBA project logo |
 | `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
 | `test_rgb.c` | Minimal Stage 1 console verification script (breathe + EC latency test) |
@@ -99,4 +113,4 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 
 ## License
 
-[MIT](LICENSE) © 2026 lghtnglly
+Created by **lghtnglly** · [MIT](LICENSE) © 2026 lghtnglly

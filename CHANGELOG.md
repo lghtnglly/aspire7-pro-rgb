@@ -2,6 +2,16 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.5.0] - 2026-12-23
+
+### Added
+- **Brightness slider for `Slow Rainbow`** (`20–100%`, default `100%`, persisted as `rainbow_bright` in `rgb_key.ini`), paired with `Cycle speed` (`15–60 s`).
+- **Formal bilingual UI (`English` default | `Bahasa Indonesia`)** switchable in `Settings` (persisted as `lang`), covering tabs, modes, sliders, color editor, tray menu, update card, and formal creator credit (`Created by lghtnglly`).
+- **Native Win32 Setup Installer (`Aspire7ProRGB_Setup_v1.5.0.exe`)**: self-contained formal bilingual wizard with MIT license & permissions consent, per-user install to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no admin required), Desktop/Start Menu shortcuts, optional Start with Windows, Apps & Features registration, and built-in `--uninstall` support.
+
+### Changed
+- **Hardened in-app auto-updater**: improved hidden relaunch helper with a retry loop so replaced binaries restart cleanly and visibly after updating.
+
 ## [v1.4.0] - 2026-12-23
 
 ### Added
