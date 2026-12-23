@@ -32,7 +32,7 @@
 - **12 Pure LED Base Colors + In-App Color Picker**: LED-calibrated swatches (including pure `#FF0000` red with zero pink shift) plus a built-in dark Hue/Saturation picker with live `#RRGGBB` readout.
 - **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
 - **`Fn + *` Sync & Global Hotkeys**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`, plus optional `Ctrl + Alt + K` (cycle modes) and `Ctrl + Alt + O` (instant Off).
-- **Idle Auto-Dim / Auto-Off**: Uses `GetLastInputInfo()` with a configurable `1–300 s` timeout to dim or turn off the backlight when idle, waking immediately on input.
+- **Keyboard-Only Idle Auto-Off / Auto-Dim**: Defaults to **Auto-Off** after 30 s (`1–300 s`) with smooth fade-out (~1.5 s) and fade-in on keypress. Uses Win32 Raw Input (keyboard only — mouse/touchpad movement does not wake or reset idle; no key codes are read or logged) and automatically stays **always on** in `Music Sync` and `Screen Ambient`.
 - **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates with one click (`Update now` or `Later`).
 - **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, and automatic `rgb_key.ini` persistence next to the executable.
@@ -86,7 +86,7 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 
 | File | Description |
 | --- | --- |
-| `CHANGELOG.md` | Release history and `v1.1.0` changes |
+| `CHANGELOG.md` | Release history |
 | `rgb_key.c` | Main Win32 C application (modes, WASAPI loopback, ambient capture, UI, updater) |
 | `rgb_key.rc` | Resource script for embedded `assets/app.ico` and version info |
 | `assets/logo.png` | 512×512 RGBA project logo |

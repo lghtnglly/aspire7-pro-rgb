@@ -2,6 +2,14 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.2.0] - 2026-12-23
+
+### Changed
+- **Idle Auto-Off default with smooth fade**: defaults to Auto-Off after 30 s (configurable `1–300 s`), fading out smoothly over ~1.5 s instead of snapping off, and fading back in smoothly on wake.
+- **Keyboard-only idle detection (Win32 Raw Input)**: mouse and touchpad movement no longer reset idle or wake the backlight; pressing any key wakes it immediately. No key codes are read or logged, and the Raw Input sink is active only in `Slow Breathe` and `Slow Rainbow`.
+- **Exempted `Music Sync` and `Screen Ambient` from idle**: both modes now stay continuously lit regardless of keyboard inactivity.
+- **UI copy cleanup**: removed technical jargon (such as `--tray`) from visible labels and hints for a calmer, beginner-friendly interface.
+
 ## [v1.1.0] - 2026-12-23
 
 ### Added
