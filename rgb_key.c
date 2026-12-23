@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.3.1
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.3.2
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,10 +61,10 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.3.1"
+#define APP_VERSION         L"1.3.2"
 #define APP_VER_MAJOR       1
 #define APP_VER_MINOR       3
-#define APP_VER_PATCH       1
+#define APP_VER_PATCH       2
 
 #define IDI_APPICON         101
 
@@ -77,7 +77,7 @@
 
 #define UPD_HOST            L"api.github.com"
 #define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.3.1"
+#define UPD_UA              L"Aspire7ProRGB/1.3.2"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -124,7 +124,7 @@
 #define WIN_H_BASE          442
 #define WIN_H_CONTROL       410
 #define PICKER_EXTRA_H      72
-#define SLOT_COUNT          8
+#define SLOT_COUNT          6
 
 /* Ambient sampling grid (16x9). */
 #define AMB_W               16
@@ -185,8 +185,6 @@ enum {
     HIT_SWATCH_3,
     HIT_SWATCH_4,
     HIT_SWATCH_5,
-    HIT_SWATCH_6,
-    HIT_SWATCH_7,
     HIT_CUSTOM,
     HIT_RESET_SLOTS,
     HIT_PICKER_HUE,
@@ -215,16 +213,14 @@ typedef int (*PFN_GetDCHU_Data_Buffer)(int command, unsigned char *buffer);
 typedef int (*PFN_SetDCHU_Data)(int command, unsigned char *buffer, int length);
 typedef int (*PFN_ReadAppSettings)(int page, int offset, int length, unsigned char *buffer);
 
-/* 8 maximally distinct, vivid, LED-calibrated default base color slots (single row). */
+/* 6 maximally contrasting LED colors, ordered so Ctrl+Alt+C always jumps dramatically. */
 static const COLORREF kDefaultSlots[SLOT_COUNT] = {
-    RGB(255,   0,   0), /* 0 #FF0000 Red     */
-    RGB(255,  85,   0), /* 1 #FF5500 Orange  */
-    RGB(255, 230,   0), /* 2 #FFE600 Yellow  */
-    RGB(  0, 255,   0), /* 3 #00FF00 Green   */
-    RGB(  0, 229, 255), /* 4 #00E5FF Cyan    */
-    RGB(  0,  43, 255), /* 5 #002BFF Blue    */
-    RGB(157,   0, 255), /* 6 #9D00FF Purple  */
-    RGB(255,   0, 153)  /* 7 #FF0099 Magenta */
+    RGB(255,   0,   0), /* 0 #FF0000 Red    */
+    RGB(  0,  43, 255), /* 1 #002BFF Blue   */
+    RGB(255, 230,   0), /* 2 #FFE600 Yellow */
+    RGB(157,   0, 255), /* 3 #9D00FF Purple */
+    RGB(  0, 255,   0), /* 4 #00FF00 Green  */
+    RGB(  0, 229, 255)  /* 5 #00E5FF Cyan   */
 };
 
 /* Discrete stops for idle timeout: 1..10 (1s), 15..60 (5s), 75..300 (15s). */
@@ -1372,7 +1368,7 @@ static void load_settings(void) {
     }
 
     g_app.mode           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"mode", MODE_BREATHE, g_app.ini_path), 0, 4);
-    g_app.active_slot    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"active_slot", 4, g_app.ini_path), 0, SLOT_COUNT - 1);
+    g_app.active_slot    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"active_slot", 5, g_app.ini_path), 0, SLOT_COUNT - 1);
     g_app.base_r         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"r", GetRValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.base_g         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"g", GetGValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", GetBValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
@@ -1820,7 +1816,7 @@ static void compute_layout(void) {
         /* Edit pill in Base color card header */
         SetRect(&g_app.rc_ctrl[HIT_CUSTOM], cx + cw - S(48), S(220), cx + cw, S(238));
 
-        /* 8 swatches (single compact row) */
+        /* 6 high-contrast swatches (single evenly spaced row) */
         for (i = 0; i < SLOT_COUNT; i++) {
             int x = cx + i * (sw_w + sw_gap);
             int right = (i == SLOT_COUNT - 1) ? (cx + cw) : (x + sw_w);
@@ -2068,7 +2064,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SetRect(&rc, cx, S(188), cx + cw, S(204));
     DrawTextW(hdc, hint, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
-    /* Card 2: 8 distinct editable LED color slots + inline Hue/Sat picker */
+    /* Card 2: 6 high-contrast editable LED color slots + inline Hue/Sat picker */
     SetRect(&card, pad, S(216), pad + inner_w, S(278) + extra);
     draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
 
@@ -2684,8 +2680,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case HIT_MODE_RAINBOW: apply_mode(MODE_RAINBOW, 1); compute_layout(); break;
         case HIT_MODE_AMBIENT: apply_mode(MODE_AMBIENT, 1); compute_layout(); break;
         case HIT_MODE_OFF:     apply_mode(MODE_OFF, 1); compute_layout(); break;
-        case HIT_SWATCH_0: case HIT_SWATCH_1: case HIT_SWATCH_2: case HIT_SWATCH_3:
-        case HIT_SWATCH_4: case HIT_SWATCH_5: case HIT_SWATCH_6: case HIT_SWATCH_7: {
+        case HIT_SWATCH_0: case HIT_SWATCH_1: case HIT_SWATCH_2:
+        case HIT_SWATCH_3: case HIT_SWATCH_4: case HIT_SWATCH_5: {
             int slot = hit - HIT_SWATCH_0;
             COLORREF c = g_app.slots[slot];
             if (g_app.active_slot != slot ||

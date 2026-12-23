@@ -2,6 +2,11 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.3.2] - 2026-12-23
+
+### Changed
+- **Refined base palette to 6 high-contrast LED colors** ordered so every `Ctrl + Alt + C` press jumps to a distinctly different hue (`#FF0000` Red, `#002BFF` Blue, `#FFE600` Yellow, `#9D00FF` Purple, `#00FF00` Green, `#00E5FF` Cyan — removing similar Orange and Magenta hues), all customizable via inline `Edit` + `Reset`.
+
 ## [v1.3.1] - 2026-12-23
 
 ### Changed
