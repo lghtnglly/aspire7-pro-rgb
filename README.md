@@ -29,9 +29,9 @@
 - **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
 - **Screen Ambient Sync**: Lightweight dominant screen color sampling (~15 Hz via a single reusable 16×9 GDI DIB surface) with adjustable smoothing and a white-screen brightness guard.
 - **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
-- **12 Pure LED Base Colors + In-App Color Picker**: LED-calibrated swatches (including pure `#FF0000` red with zero pink shift) plus a built-in dark Hue/Saturation picker with live `#RRGGBB` readout.
+- **16 Customizable LED Base Colors + Inline Editor**: 16 distinct, LED-calibrated colors in a 2×8 grid; edit any slot inline with the built-in dark Hue/Saturation picker (`Edit`) and live `#RRGGBB` readout, with one-click `Reset` to defaults.
 - **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
-- **`Fn + *` Sync & Global Hotkeys**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`, plus optional `Ctrl + Alt + K` (cycle modes) and `Ctrl + Alt + O` (instant Off).
+- **`Fn + *` Sync & Global Hotkeys**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`, plus optional `Ctrl + Alt + K` (cycle modes), `Ctrl + Alt + C` (cycle 16 color slots), and `Ctrl + Alt + O` (instant Off).
 - **Keyboard-Only Idle Auto-Off / Auto-Dim**: Defaults to **Auto-Off** after 30 s (`1–300 s`) with smooth fade-out (~1.5 s) and fade-in on keypress. Uses Win32 Raw Input (keyboard only — mouse/touchpad movement does not wake or reset idle; no key codes are read or logged) and automatically stays **always on** in `Music Sync` and `Screen Ambient`.
 - **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates with one click (`Update now` or `Later`).
@@ -43,6 +43,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Safety Architecture
 
+- **SSD-safe zero-logging persistence**: Zero log files are ever created; `rgb_key.ini` is written only when a setting actually changes (never during animation, mouse drag, or idle).
 - **Volatile EC updates only**: Uses `SetDCHU_Data(0x67, ...)` (`IOCTL 0x00322400`). `WriteAppSettings` is **never** resolved or called, preventing persistent NVRAM/EEPROM/Flash wear.
 - **Read-only OEM color restore**: Reads `Page2[0x51..0x53]` once via `ReadAppSettings` so `Off` and `Exit` darken the keyboard (`0xF4 = 0x00`) while pre-loading the saved OEM color into `0xF0` and keeping the `0xE0` gate armed. Pressing `Fn + *` afterwards brings the OEM backlight back immediately without opening Control Center.
 - **Rate-limited & delta-checked**: Updates are capped at `35 ms` (~28.6 Hz) and skipped whenever the packed 7-bit RGB payload has not changed.

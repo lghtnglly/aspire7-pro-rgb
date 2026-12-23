@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.2.0
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.3.0
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,9 +61,9 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.2.0"
+#define APP_VERSION         L"1.3.0"
 #define APP_VER_MAJOR       1
-#define APP_VER_MINOR       2
+#define APP_VER_MINOR       3
 #define APP_VER_PATCH       0
 
 #define IDI_APPICON         101
@@ -77,7 +77,7 @@
 
 #define UPD_HOST            L"api.github.com"
 #define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.2.0"
+#define UPD_UA              L"Aspire7ProRGB/1.3.0"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -92,6 +92,7 @@
 #define FADE_IN_S           0.35f
 #define HOTKEY_CYCLE_ID     1
 #define HOTKEY_OFF_ID       2
+#define HOTKEY_COLOR_ID     3
 
 #define WM_TRAYICON         (WM_APP + 1)
 #define WM_UPDATE_RESULT    (WM_APP + 2)
@@ -188,7 +189,12 @@ enum {
     HIT_SWATCH_9,
     HIT_SWATCH_10,
     HIT_SWATCH_11,
+    HIT_SWATCH_12,
+    HIT_SWATCH_13,
+    HIT_SWATCH_14,
+    HIT_SWATCH_15,
     HIT_CUSTOM,
+    HIT_RESET_SLOTS,
     HIT_PICKER_HUE,
     HIT_PICKER_SAT,
     HIT_SLIDER_CTX,
@@ -215,20 +221,26 @@ typedef int (*PFN_GetDCHU_Data_Buffer)(int command, unsigned char *buffer);
 typedef int (*PFN_SetDCHU_Data)(int command, unsigned char *buffer, int length);
 typedef int (*PFN_ReadAppSettings)(int page, int offset, int length, unsigned char *buffer);
 
-/* 12 pure LED-calibrated swatches (zero muddy white/grey channel floor). */
-static const COLORREF kPresets[12] = {
-    RGB(255,   0,   0), /* #FF0000 Red     */
-    RGB(255,   0,  64), /* #FF0040 Crimson */
-    RGB(255,  72,   0), /* #FF4800 Orange  */
-    RGB(255, 176,   0), /* #FFB000 Amber   */
-    RGB(128, 255,   0), /* #80FF00 Lime    */
-    RGB(  0, 255,  32), /* #00FF20 Green   */
-    RGB(  0, 255, 160), /* #00FFA0 Mint    */
-    RGB(  0, 216, 255), /* #00D8FF Cyan    */
-    RGB(  0,  60, 255), /* #003CFF Blue    */
-    RGB( 75,   0, 255), /* #4B00FF Indigo  */
-    RGB(157,   0, 255), /* #9D00FF Violet  */
-    RGB(255,   0, 184)  /* #FF00B8 Magenta */
+/* 16 maximally distinct, vivid, LED-calibrated default base color slots (2x8 grid). */
+static const COLORREF kDefaultSlots[16] = {
+    /* Row 1: warm -> green */
+    RGB(255,   0,   0), /*  0 #FF0000 Red     */
+    RGB(255,  56,   0), /*  1 #FF3800 Red-Org */
+    RGB(255, 120,   0), /*  2 #FF7800 Orange  */
+    RGB(255, 184,   0), /*  3 #FFB800 Amber   */
+    RGB(255, 230,   0), /*  4 #FFE600 Yellow  */
+    RGB(157, 255,   0), /*  5 #9DFF00 Lime    */
+    RGB(  0, 255,   0), /*  6 #00FF00 Green   */
+    RGB(  0, 255, 127), /*  7 #00FF7F Spring  */
+    /* Row 2: cyan -> magenta */
+    RGB(  0, 255, 208), /*  8 #00FFD0 Aqua    */
+    RGB(  0, 200, 255), /*  9 #00C8FF Cyan    */
+    RGB(  0, 102, 255), /* 10 #0066FF Sky     */
+    RGB(  0,   0, 255), /* 11 #0000FF Blue    */
+    RGB( 85,   0, 255), /* 12 #5500FF Indigo  */
+    RGB(153,   0, 255), /* 13 #9900FF Violet  */
+    RGB(224,   0, 255), /* 14 #E000FF Orchid  */
+    RGB(255,   0, 136)  /* 15 #FF0088 Magenta */
 };
 
 /* Discrete stops for idle timeout: 1..10 (1s), 15..60 (5s), 75..300 (15s). */
@@ -346,6 +358,8 @@ typedef struct {
 
     /* Persisted settings */
     int mode;
+    int active_slot;
+    COLORREF slots[16];
     unsigned char base_r, base_g, base_b;
     int breathe_ds;     /* 40..150 -> 4.0..15.0 s */
     int rainbow_s;      /* 15..60  -> 15..60 s    */
@@ -358,6 +372,7 @@ typedef struct {
     int hotkey_active;
     int auto_update;    /* 0/1 */
     int startup_enabled;
+    int settings_dirty;
     WCHAR ini_path[MAX_PATH];
     WCHAR exe_path[MAX_PATH];
 
@@ -1325,16 +1340,18 @@ static void apply_hotkeys(int enable) {
     if (g_app.hwnd) {
         UnregisterHotKey(g_app.hwnd, HOTKEY_CYCLE_ID);
         UnregisterHotKey(g_app.hwnd, HOTKEY_OFF_ID);
+        UnregisterHotKey(g_app.hwnd, HOTKEY_COLOR_ID);
     }
     g_app.hotkey_active = 0;
     if (g_app.hotkey_enabled && g_app.hwnd) {
         int ok1 = RegisterHotKey(g_app.hwnd, HOTKEY_CYCLE_ID, MOD_CONTROL | MOD_ALT, 'K');
         int ok2 = RegisterHotKey(g_app.hwnd, HOTKEY_OFF_ID,   MOD_CONTROL | MOD_ALT, 'O');
-        g_app.hotkey_active = (ok1 || ok2) ? 1 : 0;
+        int ok3 = RegisterHotKey(g_app.hwnd, HOTKEY_COLOR_ID, MOD_CONTROL | MOD_ALT, 'C');
+        g_app.hotkey_active = (ok1 || ok2 || ok3) ? 1 : 0;
     }
 }
 
-/* ---------- INI persistence ---------- */
+/* ---------- INI persistence (SSD-safe: zero logs, dirty-checked writes only) ---------- */
 
 static void init_paths(void) {
     WCHAR *slash;
@@ -1345,11 +1362,34 @@ static void init_paths(void) {
     wcsncat(g_app.ini_path, L"rgb_key.ini", MAX_PATH - wcslen(g_app.ini_path) - 1);
 }
 
+static int parse_hex_color(const WCHAR *s, COLORREF *out) {
+    unsigned int val = 0;
+    if (!s || !out) return 0;
+    if (*s == L'#') s++;
+    if (wcslen(s) != 6) return 0;
+    if (swscanf(s, L"%6x", &val) != 1) return 0;
+    *out = RGB((val >> 16) & 0xFF, (val >> 8) & 0xFF, val & 0xFF);
+    return 1;
+}
+
 static void load_settings(void) {
+    int i;
+    WCHAR key[16], buf[16];
+
+    for (i = 0; i < 16; i++) {
+        g_app.slots[i] = kDefaultSlots[i];
+        swprintf(key, 16, L"slot%d", i);
+        if (GetPrivateProfileStringW(L"rgb_key", key, L"", buf, 16, g_app.ini_path) == 6) {
+            COLORREF c;
+            if (parse_hex_color(buf, &c)) g_app.slots[i] = c;
+        }
+    }
+
     g_app.mode           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"mode", MODE_BREATHE, g_app.ini_path), 0, 4);
-    g_app.base_r         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"r", 0, g_app.ini_path), 0, 255);
-    g_app.base_g         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"g", 216, g_app.ini_path), 0, 255);
-    g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", 255, g_app.ini_path), 0, 255);
+    g_app.active_slot    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"active_slot", 9, g_app.ini_path), 0, 15);
+    g_app.base_r         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"r", GetRValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
+    g_app.base_g         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"g", GetGValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
+    g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", GetBValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.breathe_ds     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"breathe_ds", 70, g_app.ini_path), 40, 150);
     g_app.rainbow_s      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_s", 30, g_app.ini_path), 15, 60);
     g_app.music_sens     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"music_sens", 60, g_app.ini_path), 10, 100);
@@ -1360,6 +1400,7 @@ static void load_settings(void) {
     g_app.hotkey_enabled = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"hotkey_enabled", 1, g_app.ini_path), 0, 1);
     g_app.auto_update    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"auto_update", 1, g_app.ini_path), 0, 1);
     g_app.startup_enabled = startup_read_reg();
+    g_app.settings_dirty  = 0;
     sync_picker_from_base();
 }
 
@@ -1370,7 +1411,12 @@ static void write_ini_int(const WCHAR *key, int val) {
 }
 
 static void save_settings(void) {
+    int i;
+    WCHAR key[16], buf[16];
+    if (!g_app.settings_dirty) return;
+
     write_ini_int(L"mode", g_app.mode);
+    write_ini_int(L"active_slot", g_app.active_slot);
     write_ini_int(L"r", g_app.base_r);
     write_ini_int(L"g", g_app.base_g);
     write_ini_int(L"b", g_app.base_b);
@@ -1383,6 +1429,13 @@ static void save_settings(void) {
     write_ini_int(L"thermal_mode", g_app.thermal_mode);
     write_ini_int(L"hotkey_enabled", g_app.hotkey_enabled);
     write_ini_int(L"auto_update", g_app.auto_update);
+    for (i = 0; i < 16; i++) {
+        swprintf(key, 16, L"slot%d", i);
+        swprintf(buf, 16, L"%02X%02X%02X",
+                 GetRValue(g_app.slots[i]), GetGValue(g_app.slots[i]), GetBValue(g_app.slots[i]));
+        WritePrivateProfileStringW(L"rgb_key", key, buf, g_app.ini_path);
+    }
+    g_app.settings_dirty = 0;
 }
 
 /* ---------- Icons & tray ---------- */
@@ -1544,6 +1597,7 @@ static void set_frame_timer(int interval_ms) {
 }
 
 static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
+    int prev_mode = g_app.mode;
     g_app.mode = clamp_int(new_mode, MODE_OFF, MODE_AMBIENT);
     g_app.idle_state = IDLE_STATE_ACTIVE;
     g_app.idle_fade = 1.0f;
@@ -1591,7 +1645,10 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
     }
 
     update_tray_icon();
-    if (persist) save_settings();
+    if (persist && g_app.mode != prev_mode) {
+        g_app.settings_dirty = 1;
+        save_settings();
+    }
     if (g_app.hwnd) InvalidateRect(g_app.hwnd, NULL, FALSE);
 }
 
@@ -1764,8 +1821,8 @@ static void compute_layout(void) {
         int w3 = (cw - gap * 2) / 3;
         int m_y2 = m_y1 + m_h + gap;
         int w2 = (cw - gap) / 2;
-        int sw_y1 = S(243), sw_h = S(24), sw_gap = S(6);
-        int sw_w = (cw - sw_gap * 5) / 6;
+        int sw_y1 = S(243), sw_h = S(24), sw_gap = S(4);
+        int sw_w = (cw - sw_gap * 7) / 8;
         int sw_y2 = sw_y1 + sw_h + sw_gap;
         int extra = g_app.picker_open ? S(PICKER_EXTRA_H) : 0;
 
@@ -1775,20 +1832,21 @@ static void compute_layout(void) {
         SetRect(&g_app.rc_ctrl[HIT_MODE_AMBIENT], cx, m_y2, cx + w2, m_y2 + m_h);
         SetRect(&g_app.rc_ctrl[HIT_MODE_OFF],     cx + w2 + gap, m_y2, cx + cw, m_y2 + m_h);
 
-        /* Custom pill in Base color card header */
-        SetRect(&g_app.rc_ctrl[HIT_CUSTOM], cx + cw - S(58), S(220), cx + cw, S(238));
+        /* Edit pill in Base color card header */
+        SetRect(&g_app.rc_ctrl[HIT_CUSTOM], cx + cw - S(48), S(220), cx + cw, S(238));
 
-        /* 12 swatches (2x6) */
-        for (i = 0; i < 6; i++) {
+        /* 16 swatches (2x8) */
+        for (i = 0; i < 8; i++) {
             int x = cx + i * (sw_w + sw_gap);
-            int right = (i == 5) ? (cx + cw) : (x + sw_w);
+            int right = (i == 7) ? (cx + cw) : (x + sw_w);
             SetRect(&g_app.rc_ctrl[HIT_SWATCH_0 + i], x, sw_y1, right, sw_y1 + sw_h);
-            SetRect(&g_app.rc_ctrl[HIT_SWATCH_6 + i], x, sw_y2, right, sw_y2 + sw_h);
+            SetRect(&g_app.rc_ctrl[HIT_SWATCH_8 + i], x, sw_y2, right, sw_y2 + sw_h);
         }
 
         if (g_app.picker_open) {
-            SetRect(&g_app.rc_ctrl[HIT_PICKER_HUE], cx, S(318), cx + cw, S(334));
-            SetRect(&g_app.rc_ctrl[HIT_PICKER_SAT], cx, S(348), cx + cw, S(364));
+            SetRect(&g_app.rc_ctrl[HIT_RESET_SLOTS], cx + cw - S(48), S(300), cx + cw, S(316));
+            SetRect(&g_app.rc_ctrl[HIT_PICKER_HUE],  cx, S(319), cx + cw, S(335));
+            SetRect(&g_app.rc_ctrl[HIT_PICKER_SAT],  cx, S(353), cx + cw, S(369));
         }
 
         if (g_app.mode != MODE_OFF) {
@@ -2026,7 +2084,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SetRect(&rc, cx, S(188), cx + cw, S(204));
     DrawTextW(hdc, hint, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
-    /* Card 2: 12 pure LED swatches + inline Custom Hue/Sat picker */
+    /* Card 2: 16 editable LED color slots + inline Hue/Sat picker */
     SetRect(&card, pad, S(216), pad + inner_w, S(310) + extra);
     draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
 
@@ -2036,7 +2094,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     DrawTextW(hdc, L"Base color", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
-    SetRect(&rc, cx + S(110), S(220), cx + cw - S(64), S(238));
+    SetRect(&rc, cx + S(110), S(220), cx + cw - S(54), S(238));
     if (uses_base) {
         swprintf(buf, 64, L"#%02X%02X%02X", g_app.base_r, g_app.base_g, g_app.base_b);
         DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
@@ -2050,34 +2108,41 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         COLORREF border = g_app.picker_open ? accent : COL_BORDER;
         draw_round_box(hdc, &g_app.rc_ctrl[HIT_CUSTOM], S(4), fill, border);
         SetTextColor(hdc, g_app.picker_open ? COL_TEXT : COL_SECONDARY);
-        DrawTextW(hdc, L"Custom", -1, &g_app.rc_ctrl[HIT_CUSTOM],
+        DrawTextW(hdc, L"Edit", -1, &g_app.rc_ctrl[HIT_CUSTOM],
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
 
-    for (i = 0; i < 12; i++) {
+    (void)cur_rgb;
+    for (i = 0; i < 16; i++) {
         int id = HIT_SWATCH_0 + i;
-        int sel = (uses_base && kPresets[i] == cur_rgb);
+        int sel = (uses_base && i == g_app.active_slot);
         int hov = (g_app.hover_id == id);
         RECT inner = g_app.rc_ctrl[id];
         if (sel) {
             draw_round_box(hdc, &inner, S(5), COL_CARD, COL_TEXT);
-            InflateRect(&inner, -S(3), -S(3));
-            draw_round_box(hdc, &inner, S(3), kPresets[i], kPresets[i]);
+            InflateRect(&inner, -S(2), -S(2));
+            draw_round_box(hdc, &inner, S(3), g_app.slots[i], g_app.slots[i]);
         } else {
-            draw_round_box(hdc, &inner, S(5), kPresets[i], hov ? COL_TEXT : COL_BORDER);
+            draw_round_box(hdc, &inner, S(5), g_app.slots[i], hov ? COL_TEXT : COL_BORDER);
         }
     }
 
     if (g_app.picker_open) {
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_MUTED);
-        SetRect(&rc, cx, S(303), cx + cw, S(316));
-        DrawTextW(hdc, L"Hue", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-        swprintf(buf, 64, L"%d\u00B0", (int)lroundf(g_app.picker_hue));
-        DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+        SetRect(&rc, cx, S(300), cx + S(120), S(316));
+        swprintf(buf, 64, L"Hue  %d\u00B0", (int)lroundf(g_app.picker_hue));
+        DrawTextW(hdc, buf, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+
+        draw_round_box(hdc, &g_app.rc_ctrl[HIT_RESET_SLOTS], S(4),
+                       g_app.hover_id == HIT_RESET_SLOTS ? COL_HOVER : RGB(24, 24, 28), COL_BORDER);
+        SetTextColor(hdc, COL_SECONDARY);
+        DrawTextW(hdc, L"Reset", -1, &g_app.rc_ctrl[HIT_RESET_SLOTS],
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         draw_spectrum_bar(hdc, &g_app.rc_ctrl[HIT_PICKER_HUE], 0);
 
-        SetRect(&rc, cx, S(334), cx + cw, S(347));
+        SetTextColor(hdc, COL_MUTED);
+        SetRect(&rc, cx, S(338), cx + cw, S(351));
         DrawTextW(hdc, L"Saturation", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         swprintf(buf, 64, L"%d%%", (int)lroundf(g_app.picker_sat * 100.0f));
         DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
@@ -2227,10 +2292,10 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
                 accent, g_app.hover_id == HIT_TOGGLE_STARTUP);
 
     SetTextColor(hdc, (g_app.hotkey_enabled && !g_app.hotkey_active) ? RGB(220, 148, 86) : COL_TEXT);
-    SetRect(&rc, cx, S(323), cx + cw - S(50), S(347));
+    SetRect(&rc, cx, S(323), cx + cw - S(46), S(347));
     DrawTextW(hdc, (g_app.hotkey_enabled && !g_app.hotkey_active)
               ? L"Shortcuts in use by another app"
-              : L"Ctrl+Alt+K switch  ·  Ctrl+Alt+O off", -1, &rc,
+              : L"Ctrl+Alt+K mode \u00B7 C color \u00B7 O off", -1, &rc,
               DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     draw_toggle(hdc, &g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], g_app.hotkey_active,
                 accent, g_app.hover_id == HIT_TOGGLE_HOTKEY);
@@ -2363,16 +2428,34 @@ static void paint_ui(HDC hdc) {
 
 /* ---------- Actions ---------- */
 
-static void set_base_color(COLORREF col, int sync_picker) {
+static void set_base_color(COLORREF col, int sync_picker, int update_slot) {
     g_app.base_r = GetRValue(col);
     g_app.base_g = GetGValue(col);
     g_app.base_b = GetBValue(col);
+    if (update_slot && g_app.active_slot >= 0 && g_app.active_slot < 16) {
+        g_app.slots[g_app.active_slot] = col;
+    }
     if (sync_picker) sync_picker_from_base();
     update_tray_icon();
     if (g_app.mode != MODE_OFF && g_app.idle_state != IDLE_STATE_OFF) {
         on_frame_tick();
     }
     InvalidateRect(g_app.hwnd, NULL, FALSE);
+}
+
+static void cycle_color_slot(void) {
+    g_app.active_slot = (g_app.active_slot + 1) % 16;
+    set_base_color(g_app.slots[g_app.active_slot], 1, 0);
+    g_app.settings_dirty = 1;
+    save_settings();
+}
+
+static void reset_default_slots(void) {
+    int i;
+    for (i = 0; i < 16; i++) g_app.slots[i] = kDefaultSlots[i];
+    set_base_color(g_app.slots[g_app.active_slot], 1, 0);
+    g_app.settings_dirty = 1;
+    save_settings();
 }
 
 static void update_picker_from_x(int id, int x) {
@@ -2385,9 +2468,10 @@ static void update_picker_from_x(int id, int x) {
     else g_app.picker_sat = 0.30f + t * 0.70f;
 
     hsv_to_rgb_f(g_app.picker_hue, g_app.picker_sat, 1.0f, &rf, &gf, &bf);
+    g_app.settings_dirty = 1;
     set_base_color(RGB((int)lroundf(rf * 255.0f),
                        (int)lroundf(gf * 255.0f),
-                       (int)lroundf(bf * 255.0f)), 0);
+                       (int)lroundf(bf * 255.0f)), 0, 1);
 }
 
 static void update_slider_from_x(int id, int x) {
@@ -2396,19 +2480,27 @@ static void update_slider_from_x(int id, int x) {
     int clamped = clamp_int(x, left, right);
 
     if (id == HIT_SLIDER_CTX) {
-        if (g_app.mode == MODE_BREATHE)
-            g_app.breathe_ds = clamp_int(40 + MulDiv(clamped - left, 150 - 40, right - left), 40, 150);
-        else if (g_app.mode == MODE_RAINBOW)
-            g_app.rainbow_s = clamp_int(15 + MulDiv(clamped - left, 60 - 15, right - left), 15, 60);
-        else if (g_app.mode == MODE_MUSIC)
-            g_app.music_sens = clamp_int(10 + MulDiv(clamped - left, 100 - 10, right - left), 10, 100);
-        else if (g_app.mode == MODE_AMBIENT)
-            g_app.ambient_smooth = clamp_int(10 + MulDiv(clamped - left, 100 - 10, right - left), 10, 100);
+        if (g_app.mode == MODE_BREATHE) {
+            int v = clamp_int(40 + MulDiv(clamped - left, 150 - 40, right - left), 40, 150);
+            if (v != g_app.breathe_ds) { g_app.breathe_ds = v; g_app.settings_dirty = 1; }
+        } else if (g_app.mode == MODE_RAINBOW) {
+            int v = clamp_int(15 + MulDiv(clamped - left, 60 - 15, right - left), 15, 60);
+            if (v != g_app.rainbow_s) { g_app.rainbow_s = v; g_app.settings_dirty = 1; }
+        } else if (g_app.mode == MODE_MUSIC) {
+            int v = clamp_int(10 + MulDiv(clamped - left, 100 - 10, right - left), 10, 100);
+            if (v != g_app.music_sens) { g_app.music_sens = v; g_app.settings_dirty = 1; }
+        } else if (g_app.mode == MODE_AMBIENT) {
+            int v = clamp_int(10 + MulDiv(clamped - left, 100 - 10, right - left), 10, 100);
+            if (v != g_app.ambient_smooth) { g_app.ambient_smooth = v; g_app.settings_dirty = 1; }
+        }
         InvalidateRect(g_app.hwnd, NULL, FALSE);
     } else if (id == HIT_SLIDER_IDLE) {
         int idx = clamp_int(MulDiv(clamped - left, IDLE_STOP_COUNT - 1, right - left),
                             0, IDLE_STOP_COUNT - 1);
-        g_app.idle_sec = kIdleStops[idx];
+        if (g_app.idle_sec != kIdleStops[idx]) {
+            g_app.idle_sec = kIdleStops[idx];
+            g_app.settings_dirty = 1;
+        }
         InvalidateRect(g_app.hwnd, NULL, FALSE);
     }
 }
@@ -2608,18 +2700,32 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case HIT_MODE_RAINBOW: apply_mode(MODE_RAINBOW, 1); compute_layout(); break;
         case HIT_MODE_AMBIENT: apply_mode(MODE_AMBIENT, 1); compute_layout(); break;
         case HIT_MODE_OFF:     apply_mode(MODE_OFF, 1); compute_layout(); break;
-        case HIT_SWATCH_0: case HIT_SWATCH_1: case HIT_SWATCH_2: case HIT_SWATCH_3:
-        case HIT_SWATCH_4: case HIT_SWATCH_5: case HIT_SWATCH_6: case HIT_SWATCH_7:
-        case HIT_SWATCH_8: case HIT_SWATCH_9: case HIT_SWATCH_10: case HIT_SWATCH_11:
-            set_base_color(kPresets[hit - HIT_SWATCH_0], 1);
-            save_settings();
+        case HIT_SWATCH_0:  case HIT_SWATCH_1:  case HIT_SWATCH_2:  case HIT_SWATCH_3:
+        case HIT_SWATCH_4:  case HIT_SWATCH_5:  case HIT_SWATCH_6:  case HIT_SWATCH_7:
+        case HIT_SWATCH_8:  case HIT_SWATCH_9:  case HIT_SWATCH_10: case HIT_SWATCH_11:
+        case HIT_SWATCH_12: case HIT_SWATCH_13: case HIT_SWATCH_14: case HIT_SWATCH_15: {
+            int slot = hit - HIT_SWATCH_0;
+            COLORREF c = g_app.slots[slot];
+            if (g_app.active_slot != slot ||
+                g_app.base_r != GetRValue(c) ||
+                g_app.base_g != GetGValue(c) ||
+                g_app.base_b != GetBValue(c)) {
+                g_app.active_slot = slot;
+                g_app.settings_dirty = 1;
+                set_base_color(c, 1, 0);
+                save_settings();
+            }
             break;
+        }
         case HIT_CUSTOM:
             g_app.picker_open = !g_app.picker_open;
             if (g_app.picker_open) sync_picker_from_base();
             resize_window_to_state();
             compute_layout();
             InvalidateRect(hwnd, NULL, FALSE);
+            break;
+        case HIT_RESET_SLOTS:
+            reset_default_slots();
             break;
         case HIT_PICKER_HUE:
         case HIT_PICKER_SAT:
@@ -2636,8 +2742,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case HIT_IDLE_DIS:
         case HIT_IDLE_DIM:
         case HIT_IDLE_OFF:
-            g_app.idle_mode = hit - HIT_IDLE_DIS;
-            save_settings();
+            if (g_app.idle_mode != (hit - HIT_IDLE_DIS)) {
+                g_app.idle_mode = hit - HIT_IDLE_DIS;
+                g_app.settings_dirty = 1;
+                save_settings();
+            }
             g_app.last_kb_tick = GetTickCount64();
             if (g_app.idle_mode == IDLE_DISABLED && g_app.mode != MODE_OFF) {
                 if (g_app.idle_state == IDLE_STATE_OFF) {
@@ -2657,20 +2766,33 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case HIT_IDLE_MINUS: {
             int idx = idle_stop_index(g_app.idle_sec);
-            if (idx > 0) { g_app.idle_sec = kIdleStops[idx - 1]; save_settings(); InvalidateRect(hwnd, NULL, FALSE); }
+            if (idx > 0) {
+                g_app.idle_sec = kIdleStops[idx - 1];
+                g_app.settings_dirty = 1;
+                save_settings();
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
             break;
         }
         case HIT_IDLE_PLUS: {
             int idx = idle_stop_index(g_app.idle_sec);
-            if (idx < IDLE_STOP_COUNT - 1) { g_app.idle_sec = kIdleStops[idx + 1]; save_settings(); InvalidateRect(hwnd, NULL, FALSE); }
+            if (idx < IDLE_STOP_COUNT - 1) {
+                g_app.idle_sec = kIdleStops[idx + 1];
+                g_app.settings_dirty = 1;
+                save_settings();
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
             break;
         }
         case HIT_THERMAL_ECO:
         case HIT_THERMAL_BAL:
         case HIT_THERMAL_FULL:
-            g_app.thermal_mode = hit - HIT_THERMAL_ECO;
-            g_app.ec.has_prev = 0;
-            save_settings();
+            if (g_app.thermal_mode != (hit - HIT_THERMAL_ECO)) {
+                g_app.thermal_mode = hit - HIT_THERMAL_ECO;
+                g_app.ec.has_prev = 0;
+                g_app.settings_dirty = 1;
+                save_settings();
+            }
             if (g_app.mode != MODE_OFF && g_app.idle_state != IDLE_STATE_OFF) on_frame_tick();
             InvalidateRect(hwnd, NULL, FALSE);
             break;
@@ -2680,11 +2802,13 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case HIT_TOGGLE_HOTKEY:
             apply_hotkeys(!g_app.hotkey_enabled);
+            g_app.settings_dirty = 1;
             save_settings();
             InvalidateRect(hwnd, NULL, FALSE);
             break;
         case HIT_TOGGLE_AUTOUPD:
             g_app.auto_update = !g_app.auto_update;
+            g_app.settings_dirty = 1;
             save_settings();
             InvalidateRect(hwnd, NULL, FALSE);
             break;
@@ -2724,15 +2848,29 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         hit = hit_test(pt);
         d = GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1;
         if (hit == HIT_SLIDER_CTX) {
-            if (g_app.mode == MODE_BREATHE) g_app.breathe_ds = clamp_int(g_app.breathe_ds + d * 5, 40, 150);
-            else if (g_app.mode == MODE_RAINBOW) g_app.rainbow_s = clamp_int(g_app.rainbow_s + d * 5, 15, 60);
-            else if (g_app.mode == MODE_MUSIC) g_app.music_sens = clamp_int(g_app.music_sens + d * 5, 10, 100);
-            else if (g_app.mode == MODE_AMBIENT) g_app.ambient_smooth = clamp_int(g_app.ambient_smooth + d * 5, 10, 100);
-            save_settings(); InvalidateRect(hwnd, NULL, FALSE);
+            int changed = 0;
+            if (g_app.mode == MODE_BREATHE) {
+                int v = clamp_int(g_app.breathe_ds + d * 5, 40, 150);
+                if (v != g_app.breathe_ds) { g_app.breathe_ds = v; changed = 1; }
+            } else if (g_app.mode == MODE_RAINBOW) {
+                int v = clamp_int(g_app.rainbow_s + d * 5, 15, 60);
+                if (v != g_app.rainbow_s) { g_app.rainbow_s = v; changed = 1; }
+            } else if (g_app.mode == MODE_MUSIC) {
+                int v = clamp_int(g_app.music_sens + d * 5, 10, 100);
+                if (v != g_app.music_sens) { g_app.music_sens = v; changed = 1; }
+            } else if (g_app.mode == MODE_AMBIENT) {
+                int v = clamp_int(g_app.ambient_smooth + d * 5, 10, 100);
+                if (v != g_app.ambient_smooth) { g_app.ambient_smooth = v; changed = 1; }
+            }
+            if (changed) { g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); }
         } else if (hit == HIT_SLIDER_IDLE) {
             int idx = clamp_int(idle_stop_index(g_app.idle_sec) + d, 0, IDLE_STOP_COUNT - 1);
-            g_app.idle_sec = kIdleStops[idx];
-            save_settings(); InvalidateRect(hwnd, NULL, FALSE);
+            if (g_app.idle_sec != kIdleStops[idx]) {
+                g_app.idle_sec = kIdleStops[idx];
+                g_app.settings_dirty = 1;
+                save_settings();
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
         }
         return 0;
     }
@@ -2753,6 +2891,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_HOTKEY:
         if (wp == HOTKEY_CYCLE_ID) { cycle_mode(); compute_layout(); }
         else if (wp == HOTKEY_OFF_ID) { apply_mode(MODE_OFF, 1); compute_layout(); }
+        else if (wp == HOTKEY_COLOR_ID) { cycle_color_slot(); }
         return 0;
 
     case WM_INPUT:

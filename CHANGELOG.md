@@ -2,6 +2,16 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.3.0] - 2026-12-23
+
+### Added
+- **16 distinct, LED-calibrated base colors** in a 2×8 grid (`#FF0000` through `#FF0088`), removing near-duplicate reds and pastels.
+- **Customizable color slots**: edit any of the 16 slots inline with the Hue/Saturation picker (`Edit`), saved in `rgb_key.ini` (`slot0`–`slot15`), with a one-click `Reset` button to restore defaults.
+- **Global color-cycle hotkey (`Ctrl + Alt + C`)** to cycle through all 16 base color slots from any app.
+
+### Changed
+- **SSD-friendly zero-logging persistence**: zero log files are ever written, and `rgb_key.ini` uses dirty-checked saves only when a setting actually changes (never during animation, mouse drag, or idle).
+
 ## [v1.2.0] - 2026-12-23
 
 ### Changed
