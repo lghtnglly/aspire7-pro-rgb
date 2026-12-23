@@ -2,6 +2,13 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.7.3] - 2026-12-23
+
+### Fixed
+- **Calibrated hardware brightness curve (`10–100%`, gamma 1.8)**: on the Aspire 7 Pro EC (`KBType=0x06`, 7-bit), green and blue diodes cut out below ~8–9/127, causing Yellow to turn Red and dim settings to go dark. Brightness now maps `10–100%` (clean `10%` steps) onto the calibrated usable range `[0.085 .. 1.000]` so even `10%` preserves color accuracy (`Yellow #FFE600` → `R=11, G=10`) and remains visibly lit without turning off.
+- Idle Auto-Off still fades smoothly all the way to `0`.
+- Updated `Aspire7ProRGB_Setup_v1.7.3.exe` to bundle `v1.7.3`.
+
 ## [v1.7.2] - 2026-12-23
 
 ### Added

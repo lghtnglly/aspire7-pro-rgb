@@ -7,8 +7,8 @@
 204 RCDATA "assets\\Poppins-SemiBold.ttf"
 
 1 VERSIONINFO
-FILEVERSION 1,7,2,0
-PRODUCTVERSION 1,7,2,0
+FILEVERSION 1,7,3,0
+PRODUCTVERSION 1,7,3,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS__WINDOWS32
@@ -21,12 +21,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "lghtnglly\0"
             VALUE "FileDescription",  "Aspire 7 Pro RGB Setup Installer\0"
-            VALUE "FileVersion",      "1.7.2.0\0"
+            VALUE "FileVersion",      "1.7.3.0\0"
             VALUE "InternalName",     "Aspire7ProRGB_Setup\0"
             VALUE "LegalCopyright",   "Copyright (c) 2026 lghtnglly\0"
-            VALUE "OriginalFilename", "Aspire7ProRGB_Setup_v1.7.2.exe\0"
+            VALUE "OriginalFilename", "Aspire7ProRGB_Setup_v1.7.3.exe\0"
             VALUE "ProductName",      "Aspire 7 Pro RGB Setup\0"
-            VALUE "ProductVersion",   "1.7.2.0\0"
+            VALUE "ProductVersion",   "1.7.3.0\0"
         END
     END
     BLOCK "VarFileInfo"

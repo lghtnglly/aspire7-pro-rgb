@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.2
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.3
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,10 +61,10 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.7.2"
+#define APP_VERSION         L"1.7.3"
 #define APP_VER_MAJOR       1
 #define APP_VER_MINOR       7
-#define APP_VER_PATCH       2
+#define APP_VER_PATCH       3
 
 #define IDI_APPICON         101
 #define IDR_FONT_REGULAR    203
@@ -84,7 +84,7 @@
 #define UPD_CHANGELOG_PATH  L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define UPD_API_HOST        L"api.github.com"
 #define UPD_API_PATH        L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.7.2"
+#define UPD_UA              L"Aspire7ProRGB/1.7.3"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -586,12 +586,12 @@ typedef struct {
     unsigned char base_r, base_g, base_b;
     int breathe_ds;     /* 40..150 -> 4.0..15.0 s */
     int rainbow_s;      /* 15..60  -> 15..60 s    */
-    int rainbow_bright; /* 5..100  -> 5..100%     */
+    int rainbow_bright; /* 10..100 -> 10..100%    */
     int music_sens;     /* 10..100 -> 10..100%    */
     int ambient_smooth; /* 10..100 -> 10..100%    */
-    int ambient_bright; /* 5..100  -> 5..100%     */
-    int static_bright;  /* 5..100  -> 5..100%     */
-    int master_bright;  /* 5..100  -> global shortcut scale */
+    int ambient_bright; /* 10..100 -> 10..100%    */
+    int static_bright;  /* 10..100 -> 10..100%    */
+    int master_bright;  /* 10..100 -> global shortcut scale */
     int lang;           /* 0=English, 1=Bahasa Indonesia */
     int idle_mode;      /* 0=disabled, 1=dim, 2=off */
     int idle_sec;       /* 1..300 s */
@@ -672,40 +672,27 @@ static int cur_win_h(void) {
     return WIN_H_BASE;
 }
 
-/* Perceptual gamma 2.2 brightness curve with 1/127 hardware floor when active. */
+/* Calibrated brightness curve [0.085 .. 1.000] with gentle gamma 1.8 for KBType==0x06
+ * so green/blue diodes stay above cutoff (no Yellow->Red shift) while 10% is genuinely dim. */
 static double brightness_gain(int pct) {
-    return pow((double)clamp_int(pct, 5, 100) / 100.0, 2.2);
+    double t = (double)(clamp_int(pct, 10, 100) - 10) / 90.0;
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    return 0.085 + 0.915 * pow(t, 1.8);
 }
 
 static void scale_rgb_perceptual(unsigned char sr, unsigned char sg, unsigned char sb,
                                  int pct, double extra_fade,
                                  unsigned char *or_, unsigned char *og_, unsigned char *ob_) {
     double g = brightness_gain(pct) * extra_fade;
-    int r = (int)lround((double)sr * g);
-    int gg = (int)lround((double)sg * g);
-    int b = (int)lround((double)sb * g);
-    if (extra_fade > 0.05 && (sr > 0 || sg > 0 || sb > 0)) {
-        int mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b);
-        if (mx < 2) {
-            if (sr >= sg && sr >= sb) r = 2;
-            else if (sg >= sr && sg >= sb) gg = 2;
-            else b = 2;
-        }
-    }
-    *or_ = (unsigned char)clamp_int(r, 0, 255);
-    *og_ = (unsigned char)clamp_int(gg, 0, 255);
-    *ob_ = (unsigned char)clamp_int(b, 0, 255);
+    *or_ = (unsigned char)clamp_int((int)lround((double)sr * g), 0, 255);
+    *og_ = (unsigned char)clamp_int((int)lround((double)sg * g), 0, 255);
+    *ob_ = (unsigned char)clamp_int((int)lround((double)sb * g), 0, 255);
 }
 
 static int step_brightness_pct(int cur, int dir) {
-    static const int kSteps[] = { 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100 };
-    int count = (int)(sizeof(kSteps) / sizeof(kSteps[0]));
-    int i, best = 0, best_diff = abs(kSteps[0] - cur);
-    for (i = 1; i < count; i++) {
-        int d = abs(kSteps[i] - cur);
-        if (d < best_diff) { best_diff = d; best = i; }
-    }
-    return kSteps[clamp_int(best + dir, 0, count - 1)];
+    int snapped = ((clamp_int(cur, 10, 100) + 5) / 10) * 10;
+    return clamp_int(snapped + dir * 10, 10, 100);
 }
 
 static void resize_window_to_state(void) {
@@ -1888,12 +1875,12 @@ static void load_settings(void) {
     g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", GetBValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.breathe_ds     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"breathe_ds", 70, g_app.ini_path), 40, 150);
     g_app.rainbow_s      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_s", 30, g_app.ini_path), 15, 60);
-    g_app.rainbow_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_bright", 100, g_app.ini_path), 5, 100);
+    g_app.rainbow_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_bright", 100, g_app.ini_path), 10, 100);
     g_app.music_sens     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"music_sens", 60, g_app.ini_path), 10, 100);
     g_app.ambient_smooth = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_smooth", 60, g_app.ini_path), 10, 100);
-    g_app.ambient_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_bright", 100, g_app.ini_path), 5, 100);
-    g_app.static_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"static_bright", 100, g_app.ini_path), 5, 100);
-    g_app.master_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"master_bright", 100, g_app.ini_path), 5, 100);
+    g_app.ambient_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_bright", 100, g_app.ini_path), 10, 100);
+    g_app.static_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"static_bright", 100, g_app.ini_path), 10, 100);
+    g_app.master_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"master_bright", 100, g_app.ini_path), 10, 100);
     g_app.lang           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"lang", LANG_EN, g_app.ini_path), 0, 1);
     g_app.last_active_mode = (g_app.mode != MODE_OFF) ? g_app.mode : MODE_BREATHE;
     g_app.recording_hk   = -1;
@@ -2789,7 +2776,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         int sval = 0, smin = 0, smax = 100;
         if (g_app.mode == MODE_STATIC) {
             slabel = tr(STR_SLIDER_BRIGHT);
-            sval = g_app.static_bright; smin = 5; smax = 100;
+            sval = g_app.static_bright; smin = 10; smax = 100;
             swprintf(buf, 64, L"%d%%", sval);
         } else if (g_app.mode == MODE_BREATHE) {
             slabel = tr(STR_SLIDER_BREATHE);
@@ -2829,7 +2816,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
             swprintf(buf, 64, L"%d%%", bpct);
             DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
             draw_slider(hdc, &g_app.rc_ctrl[HIT_SLIDER_RAINBOW_BRIGHT],
-                        bpct, 5, 100, accent,
+                        bpct, 10, 100, accent,
                         g_app.hover_id == HIT_SLIDER_RAINBOW_BRIGHT,
                         g_app.drag_id == HIT_SLIDER_RAINBOW_BRIGHT, 1);
         }
@@ -3189,7 +3176,7 @@ static void update_slider_from_x(int id, int x) {
 
     if (id == HIT_SLIDER_CTX) {
         if (g_app.mode == MODE_STATIC) {
-            int v = clamp_int(5 + MulDiv(clamped - left, 100 - 5, right - left), 5, 100);
+            int v = clamp_int(10 + MulDiv(clamped - left, 100 - 10, right - left), 10, 100);
             if (v != g_app.static_bright) { g_app.static_bright = v; g_app.settings_dirty = 1; }
         } else if (g_app.mode == MODE_BREATHE) {
             int v = clamp_int(40 + MulDiv(clamped - left, 150 - 40, right - left), 40, 150);
@@ -3206,7 +3193,7 @@ static void update_slider_from_x(int id, int x) {
         }
         InvalidateRect(g_app.hwnd, NULL, FALSE);
     } else if (id == HIT_SLIDER_RAINBOW_BRIGHT) {
-        int v = clamp_int(5 + MulDiv(clamped - left, 100 - 5, right - left), 5, 100);
+        int v = clamp_int(10 + MulDiv(clamped - left, 100 - 10, right - left), 10, 100);
         if (g_app.mode == MODE_AMBIENT) {
             if (v != g_app.ambient_bright) { g_app.ambient_bright = v; g_app.settings_dirty = 1; }
         } else {
