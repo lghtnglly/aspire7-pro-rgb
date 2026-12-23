@@ -27,12 +27,17 @@
 - **Music Sync**: Native Windows **WASAPI Loopback** bass/beat reactive lighting (supports IEEE float 32-bit and 16-bit PCM fallback, ~160 Hz low-pass filter, adaptive peak tracking, and automatic reconnect on audio device changes). Captured only while Music Sync is active.
 - **Slow Smooth Breathe**: Cosine wave with gamma 2.2 correction (`4.0–15.0 s` cycle), dimming R/G/B channels directly for smooth fades.
 - **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
-- **Screen Ambient Sync**: Lightweight dominant screen color sampling (~15 Hz via a single reusable 16×9 GDI DIB surface) with adjustable smoothing.
-- **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and idles at 0% CPU.
+- **Screen Ambient Sync**: Lightweight dominant screen color sampling (~15 Hz via a single reusable 16×9 GDI DIB surface) with adjustable smoothing and a white-screen brightness guard.
+- **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
+- **12 Pure LED Base Colors + In-App Color Picker**: LED-calibrated swatches (including pure `#FF0000` red with zero pink shift) plus a built-in dark Hue/Saturation picker with live `#RRGGBB` readout.
+- **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
+- **`Fn + *` Sync & Global Hotkeys**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`, plus optional `Ctrl + Alt + K` (cycle modes) and `Ctrl + Alt + O` (instant Off).
 - **Idle Auto-Dim / Auto-Off**: Uses `GetLastInputInfo()` with a configurable `1–300 s` timeout to dim or turn off the backlight when idle, waking immediately on input.
 - **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
-- **Global Hotkey (`Ctrl + Alt + K`)**: Optional hotkey to cycle modes from any application.
-- **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, 6 color presets + custom color picker, saved automatically to `rgb_key.ini` next to the executable.
+- **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates with one click (`Update now` or `Later`).
+- **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, and automatic `rgb_key.ini` persistence next to the executable.
+
+See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ---
 
@@ -48,7 +53,7 @@
 
 ## Quick Start
 
-1. Download `rgb_key.exe` from the [GitHub Releases (`v1.0.0`)](https://github.com/lghtnglly/aspire7-pro-rgb/releases/tag/v1.0.0) page.
+1. Download `rgb_key.exe` from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page.
 2. Place `rgb_key.exe` in any folder (its settings file `rgb_key.ini` is stored next to it).
 3. Run `rgb_key.exe` normally (no administrator prompt required).
    - Use **`X`** to minimize to the system tray.
@@ -70,7 +75,7 @@ windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-head
 # 2. Compile and link rgb_key.exe
 gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
   rgb_key.c rgb_key.res -o rgb_key.exe `
-  -lole32 -lcomdlg32 -lcomctl32 -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lm
+  -lole32 -lcomctl32 -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm
 ```
 
 *(Note: Do not use a legacy 32-bit `mingw32` GCC, as `InsydeDCHU.dll` is x64.)*
@@ -81,7 +86,8 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 
 | File | Description |
 | --- | --- |
-| `rgb_key.c` | Main Win32 C application (modes, WASAPI loopback, ambient capture, UI, tray) |
+| `CHANGELOG.md` | Release history and `v1.1.0` changes |
+| `rgb_key.c` | Main Win32 C application (modes, WASAPI loopback, ambient capture, UI, updater) |
 | `rgb_key.rc` | Resource script for embedded `assets/app.ico` and version info |
 | `assets/logo.png` | 512×512 RGBA project logo |
 | `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
