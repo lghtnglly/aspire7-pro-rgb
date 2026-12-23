@@ -23,10 +23,12 @@
 #define IDI_APPICON        101
 #define IDR_APP_EXE        201
 #define IDR_LICENSE        202
+#define IDR_FONT_REG       203
+#define IDR_FONT_SEMI      204
 
 /* ---- Target app constants (matches rgb_key.c) ---- */
 #define APP_NAME           L"Aspire 7 Pro RGB"
-#define APP_VERSION        L"1.6.0"
+#define APP_VERSION        L"1.7.0"
 #define APP_PUBLISHER      L"lghtnglly"
 #define APP_WND_CLASS      L"AcerAspire7Pro_RGBKey_Wnd"
 #define APP_IDM_EXIT       106
@@ -105,6 +107,9 @@ typedef struct {
     HFONT     fSmall;
     HFONT     fMono;
     HBRUSH    brSurface;
+    HANDLE    hFontReg;
+    HANDLE    hFontSemi;
+    int       hasPoppins;
 
     int       dpi;
     int       lang;          /* 0 = English, 1 = Bahasa Indonesia */
@@ -485,8 +490,8 @@ static int perform_install(void) {
     set_startup_reg(g_st.optStartup, exePath);
     write_uninstall_reg(g_st.installDir, exePath, uninstPath, (exeSz + 1023) / 1024 + 128);
 
-    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro RGB v1.6.0 has been installed successfully.",
-                             L"Aspire 7 Pro RGB v1.6.0 telah berhasil dipasang."));
+    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro RGB v1.7.0 has been installed successfully.",
+                             L"Aspire 7 Pro RGB v1.7.0 telah berhasil dipasang."));
     return 1;
 }
 
@@ -652,7 +657,7 @@ static void paint_wizard(HWND hwnd, HDC hdcWin) {
     RECT tTitle = { pad + S(42), S(10), W - pad - S(64), S(30) };
     RECT tSub   = { pad + S(42), S(30), W - pad - S(64), S(46) };
     draw_text_rect(hdc, APP_NAME, &tTitle, g_st.fTitle, COL_TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    const wchar_t *subTxt = T(L"Setup Wizard · v1.6.0", L"Panduan Instalasi · v1.6.0");
+    const wchar_t *subTxt = T(L"Setup Wizard · v1.7.0", L"Panduan Instalasi · v1.7.0");
     draw_text_rect(hdc, subTxt, &tSub, g_st.fSmall, COL_TEXT_SEC, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     /* Step indicator */
@@ -993,10 +998,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     if (screen) ReleaseDC(NULL, screen);
     if (g_st.dpi < 96) g_st.dpi = 96;
 
-    g_st.fTitle = make_font(L"Segoe UI", 12, FW_SEMIBOLD);
-    g_st.fHead  = make_font(L"Segoe UI", 11, FW_SEMIBOLD);
-    g_st.fBody  = make_font(L"Segoe UI", 9, FW_NORMAL);
-    g_st.fSmall = make_font(L"Segoe UI", 8, FW_NORMAL);
+    /* Load embedded Poppins fonts (fallback to Segoe UI) */
+    {
+        DWORD fsz = 0, nfonts = 0;
+        const void *fd = load_rcdata(IDR_FONT_REG, &fsz);
+        if (fd && fsz > 0) g_st.hFontReg = AddFontMemResourceEx((void *)fd, fsz, NULL, &nfonts);
+        fd = load_rcdata(IDR_FONT_SEMI, &fsz);
+        if (fd && fsz > 0) g_st.hFontSemi = AddFontMemResourceEx((void *)fd, fsz, NULL, &nfonts);
+        g_st.hasPoppins = (g_st.hFontReg != NULL && g_st.hFontSemi != NULL);
+    }
+    const wchar_t *uiFace = g_st.hasPoppins ? L"Poppins" : L"Segoe UI";
+
+    g_st.fTitle = make_font(uiFace, 12, FW_SEMIBOLD);
+    g_st.fHead  = make_font(uiFace, 11, FW_SEMIBOLD);
+    g_st.fBody  = make_font(uiFace, 9, FW_NORMAL);
+    g_st.fSmall = make_font(uiFace, 8, FW_NORMAL);
     g_st.fMono  = make_font(L"Consolas", 8, FW_NORMAL);
     g_st.brSurface = CreateSolidBrush(COL_SURFACE);
 
@@ -1055,6 +1071,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     if (g_st.brSurface) DeleteObject(g_st.brSurface);
     if (g_st.hIconBig) DestroyIcon(g_st.hIconBig);
     if (g_st.hIconSmall) DestroyIcon(g_st.hIconSmall);
+    if (g_st.hFontReg) RemoveFontMemResourceEx(g_st.hFontReg);
+    if (g_st.hFontSemi) RemoveFontMemResourceEx(g_st.hFontSemi);
 
     CoUninitialize();
     return 0;

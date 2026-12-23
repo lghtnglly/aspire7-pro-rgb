@@ -2,6 +2,16 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.7.0] - 2026-12-23
+
+### Added
+- **Embedded `Poppins` typography** (`Poppins-Regular.ttf` and `Poppins-SemiBold.ttf`, SIL OFL 1.1) loaded from memory via `AddFontMemResourceEx` in both the app and Setup Installer, with automatic fallback to `Segoe UI`.
+- **Ultra-lightweight On-Screen Display (OSD) pill** (`show_osd` toggle in `Settings`, default ON): brief bottom-center rounded pill triggered only by global shortcuts, showing live color dot, mode name, thin brightness bar, and percentage, then fading out cleanly after `1.5 s` with zero idle RAM/CPU overhead.
+- **Clean Update notification formatter**: strips redundant Markdown headings, `**`, `*`, and backticks from GitHub Release notes, converts bullets into clean `• ` lines, and gives the Update card comfortable wrapped spacing.
+
+### Changed
+- Updated `Aspire7ProRGB_Setup_v1.7.0.exe` to bundle `v1.7.0` and embedded `Poppins` typography.
+
 ## [v1.6.0] - 2026-12-23
 
 ### Added

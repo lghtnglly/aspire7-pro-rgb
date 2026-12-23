@@ -3,10 +3,12 @@
 101 ICON "assets\\app.ico"
 201 RCDATA "rgb_key.exe"
 202 RCDATA "LICENSE"
+203 RCDATA "assets\\Poppins-Regular.ttf"
+204 RCDATA "assets\\Poppins-SemiBold.ttf"
 
 1 VERSIONINFO
-FILEVERSION 1,6,0,0
-PRODUCTVERSION 1,6,0,0
+FILEVERSION 1,7,0,0
+PRODUCTVERSION 1,7,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS__WINDOWS32
@@ -19,12 +21,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "lghtnglly\0"
             VALUE "FileDescription",  "Aspire 7 Pro RGB Setup Installer\0"
-            VALUE "FileVersion",      "1.6.0.0\0"
+            VALUE "FileVersion",      "1.7.0.0\0"
             VALUE "InternalName",     "Aspire7ProRGB_Setup\0"
             VALUE "LegalCopyright",   "Copyright (c) 2026 lghtnglly\0"
-            VALUE "OriginalFilename", "Aspire7ProRGB_Setup_v1.6.0.exe\0"
+            VALUE "OriginalFilename", "Aspire7ProRGB_Setup_v1.7.0.exe\0"
             VALUE "ProductName",      "Aspire 7 Pro RGB Setup\0"
-            VALUE "ProductVersion",   "1.6.0.0\0"
+            VALUE "ProductVersion",   "1.7.0.0\0"
         END
     END
     BLOCK "VarFileInfo"

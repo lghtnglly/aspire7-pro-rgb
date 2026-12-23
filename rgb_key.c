@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.6.0
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.0
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,14 +61,17 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.6.0"
+#define APP_VERSION         L"1.7.0"
 #define APP_VER_MAJOR       1
-#define APP_VER_MINOR       6
+#define APP_VER_MINOR       7
 #define APP_VER_PATCH       0
 
 #define IDI_APPICON         101
+#define IDR_FONT_REGULAR    203
+#define IDR_FONT_SEMIBOLD   204
 
 #define APP_CLASS           L"AcerAspire7Pro_RGBKey_Wnd"
+#define OSD_CLASS           L"AcerAspire7Pro_RGBKey_OSD"
 #define APP_TITLE           L"Aspire 7 RGB"
 #define MUTEX_NAME          L"Local\\AcerAspire7Pro_RGBKey_Mutex"
 #define RUN_KEY_PATH        L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
@@ -77,14 +80,20 @@
 
 #define UPD_HOST            L"api.github.com"
 #define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.6.0"
+#define UPD_UA              L"Aspire7ProRGB/1.7.0"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
 #define CMD_RGB_LIVE        0x67
 #define TIMER_FRAME_ID      1
 #define TIMER_AUTOUPD_ID    2
+#define TIMER_OSD_HOLD_ID   3
+#define TIMER_OSD_FADE_ID   4
 #define FRAME_MS            35
+#define OSD_HOLD_MS         1500
+#define OSD_FADE_MS         25
+#define OSD_W               248
+#define OSD_H               58
 #define FN_SYNC_MS          500
 #define SOFT_DIM_AFTER_MS   600000ULL /* 10 min continuous high-power output */
 #define FADE_OUT_OFF_S      1.5f
@@ -131,8 +140,9 @@ enum {
 
 /* Base client dimensions at 96 DPI. */
 #define WIN_W               360
-#define WIN_H_BASE          606
+#define WIN_H_BASE          636
 #define WIN_H_CONTROL       410
+#define WIN_H_UPDATE        468
 #define RAINBOW_EXTRA_H     42
 #define PICKER_EXTRA_H      72
 #define SLOT_COUNT          6
@@ -242,6 +252,7 @@ enum {
     STR_THERMAL_DESC_FULL,
     STR_LANG_TITLE,
     STR_STARTUP,
+    STR_OSD,
     STR_HOTKEYS_TITLE,
     STR_HOTKEYS_BRIGHT,
     STR_HOTKEYS_COLOR,
@@ -330,6 +341,7 @@ static const WCHAR *kStr[STR_COUNT][2] = {
                                                       L"Kecerahan lebih tinggi dengan peredupan lembut setelah 10 menit" },
     { L"Language",                                    L"Bahasa" },
     { L"Start with Windows",                          L"Mulai bersama Windows" },
+    { L"On-screen display",                           L"Tampilan layar (OSD)" },
     { L"Keyboard shortcuts",                          L"Pintasan papan ketik" },
     { L"Brightness",                                  L"Kecerahan" },
     { L"Color",                                       L"Warna" },
@@ -394,6 +406,7 @@ enum {
     HIT_LANG_EN,
     HIT_LANG_ID,
     HIT_TOGGLE_STARTUP,
+    HIT_TOGGLE_OSD,
     HIT_TOGGLE_HOTKEY,
     HIT_HK_RESET,
     HIT_HK_0,
@@ -533,16 +546,22 @@ typedef struct {
 
 typedef struct {
     HWND hwnd;
+    HWND osd_hwnd;
+    int osd_alpha;
     HINSTANCE hinst;
     HANDLE mutex;
     HPOWERNOTIFY power_notify;
     HICON tray_icon;
     HICON win_icon_big;
     int uses_res_icon;
+    HANDLE font_res[2];
+    int has_poppins;
     HFONT font_title;
     HFONT font_label;
     HFONT font_text;
     HFONT font_small;
+    HFONT font_osd_title;
+    HFONT font_osd_small;
     UINT dpi;
     int tray_added;
     int exiting;
@@ -576,6 +595,7 @@ typedef struct {
     int hk_ok[HK_COUNT];
     int recording_hk;   /* -1 when idle, else 0..HK_COUNT-1 */
     int auto_update;    /* 0/1 */
+    int show_osd;       /* 0/1 */
     int startup_enabled;
     int settings_dirty;
     WCHAR ini_path[MAX_PATH];
@@ -635,7 +655,7 @@ static void trim_memory(void) {
 }
 
 static int cur_win_h(void) {
-    if (g_app.upd.show_modal) return WIN_H_BASE;
+    if (g_app.upd.show_modal) return WIN_H_UPDATE;
     if (g_app.tab == TAB_CONTROL) {
         int h = WIN_H_CONTROL;
         if (g_app.picker_open) h += PICKER_EXTRA_H;
@@ -1296,6 +1316,88 @@ static int json_extract_exe_url(const char *json, char *out, size_t cap) {
     return 0;
 }
 
+static int is_redundant_heading(const char *line) {
+    char low[64];
+    size_t i = 0;
+    while (*line == '#' || *line == ' ' || *line == '\t') line++;
+    while (*line && i < 63) {
+        char c = *line++;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        low[i++] = c;
+    }
+    low[i] = '\0';
+    return (strncmp(low, "what's new", 10) == 0 ||
+            strncmp(low, "what is new", 11) == 0 ||
+            strncmp(low, "pembaruan terbaru", 17) == 0 ||
+            strncmp(low, "changes", 7) == 0 ||
+            strncmp(low, "release", 7) == 0 ||
+            strncmp(low, "aspire 7", 8) == 0);
+}
+
+static void sanitize_release_notes(const char *src, char *dst, size_t cap) {
+    const char *p = src;
+    size_t j = 0;
+    int prev_blank = 1;
+
+    if (!src || !dst || cap == 0) return;
+    while (*p && j + 4 < cap) {
+        char line[512];
+        size_t len = 0;
+        const char *ls;
+        int is_bullet = 0, is_heading = 0;
+
+        while (*p && *p != '\n' && len + 1 < sizeof(line)) {
+            if (*p != '\r') line[len++] = *p;
+            p++;
+        }
+        line[len] = '\0';
+        if (*p == '\n') p++;
+
+        ls = line;
+        while (*ls == ' ' || *ls == '\t') ls++;
+        if (*ls == '\0') {
+            if (!prev_blank && j + 2 < cap) {
+                dst[j++] = '\n';
+                prev_blank = 1;
+            }
+            continue;
+        }
+        /* Skip horizontal rules */
+        if (strncmp(ls, "---", 3) == 0 && (ls[3] == '\0' || ls[3] == '-')) continue;
+
+        if (*ls == '#') {
+            is_heading = 1;
+            if (j < 2 && is_redundant_heading(ls)) continue;
+            while (*ls == '#' || *ls == ' ' || *ls == '\t') ls++;
+        } else if ((ls[0] == '-' || ls[0] == '*') && ls[1] == ' ') {
+            is_bullet = 1;
+            ls += 2;
+        }
+
+        if (is_bullet && j + 5 < cap) {
+            dst[j++] = '\xE2';
+            dst[j++] = '\x80';
+            dst[j++] = '\xA2';
+            dst[j++] = ' ';
+        }
+        (void)is_heading;
+
+        while (*ls && j + 2 < cap) {
+            if (*ls == '*' || *ls == '`') {
+                ls++;
+                continue;
+            }
+            dst[j++] = *ls++;
+        }
+        /* Trim trailing spaces on line */
+        while (j > 0 && (dst[j - 1] == ' ' || dst[j - 1] == '\t')) j--;
+        if (j + 1 < cap) dst[j++] = '\n';
+        prev_blank = 0;
+    }
+    while (j > 0 && (dst[j - 1] == '\n' || dst[j - 1] == ' ' || dst[j - 1] == '\t')) j--;
+    dst[j] = '\0';
+}
+
 static DWORD WINAPI update_check_thread(LPVOID param) {
     HINTERNET ses = NULL, con = NULL, req = NULL;
     char *body = NULL;
@@ -1353,10 +1455,12 @@ static DWORD WINAPI update_check_thread(LPVOID param) {
                         (mj == APP_VER_MAJOR && mn > APP_VER_MINOR) ||
                         (mj == APP_VER_MAJOR && mn == APP_VER_MINOR && pt > APP_VER_PATCH);
             if (newer && json_extract_exe_url(body, url, sizeof(url))) {
+                char clean_notes[1024] = {0};
                 json_extract_str(body, "body", notes_u8, sizeof(notes_u8));
+                sanitize_release_notes(notes_u8, clean_notes, sizeof(clean_notes));
                 g_app.upd.maj = mj; g_app.upd.min = mn; g_app.upd.pat = pt;
                 swprintf(g_app.upd.version, 32, L"v%d.%d.%d", mj, mn, pt);
-                MultiByteToWideChar(CP_UTF8, 0, notes_u8, -1, g_app.upd.notes, 511);
+                MultiByteToWideChar(CP_UTF8, 0, clean_notes, -1, g_app.upd.notes, 511);
                 g_app.upd.notes[511] = L'\0';
                 snprintf(g_app.upd.dl_url, sizeof(g_app.upd.dl_url), "%s", url);
                 g_app.upd.status = UPD_AVAILABLE;
@@ -1668,6 +1772,7 @@ static void load_settings(void) {
     g_app.thermal_mode   = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"thermal_mode", THERMAL_BALANCED, g_app.ini_path), 0, 2);
     g_app.hotkey_enabled = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"hotkey_enabled", 1, g_app.ini_path), 0, 1);
     g_app.auto_update    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"auto_update", 1, g_app.ini_path), 0, 1);
+    g_app.show_osd       = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"show_osd", 1, g_app.ini_path), 0, 1);
     g_app.startup_enabled = startup_read_reg();
     g_app.settings_dirty  = 0;
     sync_picker_from_base();
@@ -1709,6 +1814,7 @@ static void save_settings(void) {
     write_ini_int(L"thermal_mode", g_app.thermal_mode);
     write_ini_int(L"hotkey_enabled", g_app.hotkey_enabled);
     write_ini_int(L"auto_update", g_app.auto_update);
+    write_ini_int(L"show_osd", g_app.show_osd);
     for (i = 0; i < SLOT_COUNT; i++) {
         swprintf(key, 16, L"slot%d", i);
         swprintf(buf, 16, L"%02X%02X%02X",
@@ -2141,7 +2247,7 @@ static void compute_layout(void) {
     ZeroMemory(g_app.rc_ctrl, sizeof(g_app.rc_ctrl));
 
     if (g_app.upd.show_modal) {
-        int my = S(320), bw = (cw - S(16)) / 2;
+        int my = S(402), bw = (cw - S(16)) / 2;
         SetRect(&g_app.rc_ctrl[HIT_UPD_LATER], cx + S(4), my, cx + S(4) + bw, my + S(32));
         SetRect(&g_app.rc_ctrl[HIT_UPD_NOW],   cx + S(12) + bw, my, cx + cw - S(4), my + S(32));
         return;
@@ -2231,13 +2337,14 @@ static void compute_layout(void) {
             SetRect(&g_app.rc_ctrl[HIT_HK_6], px1, S(396), cx + cw,   S(418)); /* Toggle   */
         }
 
-        /* Language + Startup + Updates card */
+        /* Language + Startup + OSD + Updates card */
         SetRect(&g_app.rc_ctrl[HIT_LANG_EN], cx + S(82), S(442), cx + S(82) + (cw - S(86)) / 2, S(466));
         SetRect(&g_app.rc_ctrl[HIT_LANG_ID], cx + S(86) + (cw - S(86)) / 2, S(442), cx + cw, S(466));
 
         SetRect(&g_app.rc_ctrl[HIT_TOGGLE_STARTUP], cx + cw - S(40), S(473), cx + cw, S(493));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(40), S(503), cx + cw, S(523));
-        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(142), S(503), cx + cw - S(48), S(523));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_OSD],     cx + cw - S(40), S(503), cx + cw, S(523));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(40), S(533), cx + cw, S(553));
+        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(142), S(533), cx + cw - S(48), S(553));
     }
 
     SetRect(&g_app.rc_ctrl[HIT_EXIT], pad + inner_w - S(68), wh - S(40), pad + inner_w, wh - S(12));
@@ -2724,8 +2831,8 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         }
     }
 
-    /* Card 4: Language + Startup + Updates */
-    SetRect(&card, pad, S(434), pad + inner_w, S(534));
+    /* Card 4: Language + Startup + OSD + Updates */
+    SetRect(&card, pad, S(434), pad + inner_w, S(564));
     draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
 
     SelectObject(hdc, g_app.font_small);
@@ -2752,7 +2859,13 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
                 accent, g_app.hover_id == HIT_TOGGLE_STARTUP);
 
     SetTextColor(hdc, COL_TEXT);
-    SetRect(&rc, cx, S(501), cx + S(150), S(525));
+    SetRect(&rc, cx, S(501), cx + cw - S(50), S(525));
+    DrawTextW(hdc, tr(STR_OSD), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    draw_toggle(hdc, &g_app.rc_ctrl[HIT_TOGGLE_OSD], g_app.show_osd,
+                accent, g_app.hover_id == HIT_TOGGLE_OSD);
+
+    SetTextColor(hdc, COL_TEXT);
+    SetRect(&rc, cx, S(531), cx + S(150), S(555));
     DrawTextW(hdc, g_app.upd.status_msg[0] ? g_app.upd.status_msg : tr(STR_UPDATES),
               -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
@@ -2767,7 +2880,7 @@ static void paint_settings_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
 
     /* Subtle formal creator credit */
     SetTextColor(hdc, COL_MUTED);
-    SetRect(&rc, pad, S(539), pad + inner_w, S(554));
+    SetRect(&rc, pad, S(569), pad + inner_w, S(584));
     DrawTextW(hdc, tr(STR_CREDIT), -1, &rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 
@@ -2777,29 +2890,29 @@ static void paint_update_modal(HDC hdc, COLORREF accent) {
     int pad = S(16), inner_w = S(WIN_W) - pad * 2, cpad = S(14);
     int cx = pad + cpad, cw = inner_w - cpad * 2;
 
-    SetRect(&card, pad, S(72), pad + inner_w, S(366));
+    SetRect(&card, pad, S(24), pad + inner_w, S(448));
     draw_round_box(hdc, &card, S(10), COL_CARD, accent);
 
     SelectObject(hdc, g_app.font_title);
     SetTextColor(hdc, COL_TEXT);
     swprintf(title, 64, tr(STR_UPD_AVAIL_FMT), g_app.upd.version);
-    SetRect(&rc, cx, S(90), cx + cw, S(114));
+    SetRect(&rc, cx, S(42), cx + cw, S(68));
     DrawTextW(hdc, title, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
     SetTextColor(hdc, COL_MUTED);
-    SetRect(&rc, cx, S(116), cx + cw, S(132));
+    SetRect(&rc, cx, S(68), cx + cw, S(86));
     DrawTextW(hdc, tr(STR_UPD_CUR_FMT), -1, &rc,
               DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_label);
     SetTextColor(hdc, COL_SECONDARY);
-    SetRect(&rc, cx, S(144), cx + cw, S(162));
+    SetRect(&rc, cx, S(98), cx + cw, S(118));
     DrawTextW(hdc, tr(STR_UPD_WHATS_NEW), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     {
-        RECT box = { cx, S(166), cx + cw, S(304) };
-        RECT txt = { cx + S(10), S(174), cx + cw - S(10), S(296) };
+        RECT box = { cx, S(122), cx + cw, S(388) };
+        RECT txt = { cx + S(12), S(132), cx + cw - S(12), S(378) };
         draw_round_box(hdc, &box, S(6), COL_BG, COL_BORDER);
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_SECONDARY);
@@ -3041,26 +3154,199 @@ static void rearm_after_wake(void) {
     on_frame_tick();
 }
 
+static void load_embedded_fonts(void) {
+    static const int kIds[2] = { IDR_FONT_REGULAR, IDR_FONT_SEMIBOLD };
+    int i, loaded = 0;
+    for (i = 0; i < 2; i++) {
+        HRSRC hr = FindResourceW(g_app.hinst, MAKEINTRESOURCEW(kIds[i]), RT_RCDATA);
+        if (hr) {
+            HGLOBAL hg = LoadResource(g_app.hinst, hr);
+            DWORD sz = SizeofResource(g_app.hinst, hr);
+            void *ptr = hg ? LockResource(hg) : NULL;
+            if (ptr && sz > 0) {
+                DWORD count = 0;
+                HANDLE hfont = AddFontMemResourceEx(ptr, sz, NULL, &count);
+                if (hfont) {
+                    g_app.font_res[i] = hfont;
+                    loaded++;
+                }
+            }
+        }
+    }
+    g_app.has_poppins = (loaded > 0);
+}
+
+static void unload_embedded_fonts(void) {
+    int i;
+    for (i = 0; i < 2; i++) {
+        if (g_app.font_res[i]) {
+            RemoveFontMemResourceEx(g_app.font_res[i]);
+            g_app.font_res[i] = NULL;
+        }
+    }
+    g_app.has_poppins = 0;
+}
+
 static void create_fonts(void) {
-    g_app.font_title = CreateFontW(-S(15), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
-                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                   DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_app.font_label = CreateFontW(-S(12), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
-                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                   DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_app.font_text  = CreateFontW(-S(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                   DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    g_app.font_small = CreateFontW(-S(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                   DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    const WCHAR *face = g_app.has_poppins ? L"Poppins" : L"Segoe UI";
+    g_app.font_title     = CreateFontW(-S(15), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
+                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH | FF_SWISS, face);
+    g_app.font_label     = CreateFontW(-S(12), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
+                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH | FF_SWISS, face);
+    g_app.font_text      = CreateFontW(-S(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH | FF_SWISS, face);
+    g_app.font_small     = CreateFontW(-S(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH | FF_SWISS, face);
+    g_app.font_osd_title = CreateFontW(-S(13), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
+                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH | FF_SWISS, face);
+    g_app.font_osd_small = CreateFontW(-S(11), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH | FF_SWISS, face);
 }
 
 static void free_fonts(void) {
-    if (g_app.font_title) { DeleteObject(g_app.font_title); g_app.font_title = NULL; }
-    if (g_app.font_label) { DeleteObject(g_app.font_label); g_app.font_label = NULL; }
-    if (g_app.font_text)  { DeleteObject(g_app.font_text);  g_app.font_text  = NULL; }
-    if (g_app.font_small) { DeleteObject(g_app.font_small); g_app.font_small = NULL; }
+    if (g_app.font_title)     { DeleteObject(g_app.font_title);     g_app.font_title = NULL; }
+    if (g_app.font_label)     { DeleteObject(g_app.font_label);     g_app.font_label = NULL; }
+    if (g_app.font_text)      { DeleteObject(g_app.font_text);      g_app.font_text  = NULL; }
+    if (g_app.font_small)     { DeleteObject(g_app.font_small);     g_app.font_small = NULL; }
+    if (g_app.font_osd_title) { DeleteObject(g_app.font_osd_title); g_app.font_osd_title = NULL; }
+    if (g_app.font_osd_small) { DeleteObject(g_app.font_osd_small); g_app.font_osd_small = NULL; }
+}
+
+/* ---------- Lightweight On-Screen Display (OSD) pill ---------- */
+
+static int osd_active_brightness(void) {
+    if (g_app.mode == MODE_OFF || g_app.idle_state == IDLE_STATE_OFF) return 0;
+    if (g_app.mode == MODE_STATIC)  return g_app.static_bright;
+    if (g_app.mode == MODE_RAINBOW) return g_app.rainbow_bright;
+    return g_app.master_bright;
+}
+
+static void paint_osd(HDC hdc, int w, int h) {
+    RECT rc = { 0, 0, w, h }, tr, bar_bg, bar_fg;
+    COLORREF accent = active_accent();
+    COLORREF dot_col = (g_app.mode == MODE_OFF) ? RGB(82, 82, 92)
+                     : RGB(g_app.base_r, g_app.base_g, g_app.base_b);
+    int pct = osd_active_brightness();
+    WCHAR pbuf[16];
+    HBRUSH br;
+    HPEN pen;
+    HGDIOBJ obr, open;
+
+    if (g_app.mode == MODE_RAINBOW || g_app.mode == MODE_AMBIENT) dot_col = accent;
+
+    draw_round_box(hdc, &rc, S(12), RGB(22, 22, 25), accent);
+
+    br = CreateSolidBrush(dot_col);
+    pen = CreatePen(PS_SOLID, 1, dot_col);
+    obr = SelectObject(hdc, br);
+    open = SelectObject(hdc, pen);
+    Ellipse(hdc, S(14), (h - S(12)) / 2, S(26), (h + S(12)) / 2);
+    SelectObject(hdc, obr);
+    SelectObject(hdc, open);
+    DeleteObject(br);
+    DeleteObject(pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_app.font_osd_title);
+    SetTextColor(hdc, COL_TEXT);
+    SetRect(&tr, S(36), S(10), w - S(52), S(32));
+    DrawTextW(hdc, mode_name(g_app.mode), -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+
+    swprintf(pbuf, 16, L"%d%%", pct);
+    SelectObject(hdc, g_app.font_osd_small);
+    SetTextColor(hdc, COL_SECONDARY);
+    SetRect(&tr, w - S(52), S(10), w - S(14), S(32));
+    DrawTextW(hdc, pbuf, -1, &tr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+
+    SetRect(&bar_bg, S(36), S(38), w - S(14), S(43));
+    draw_round_box(hdc, &bar_bg, S(4), RGB(44, 44, 52), RGB(44, 44, 52));
+    if (pct > 0) {
+        int fw = MulDiv(pct, bar_bg.right - bar_bg.left, 100);
+        if (fw > 0) {
+            SetRect(&bar_fg, bar_bg.left, bar_bg.top, bar_bg.left + fw, bar_bg.bottom);
+            draw_round_box(hdc, &bar_fg, S(4), accent, accent);
+        }
+    }
+}
+
+static LRESULT CALLBACK osd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        RECT rc;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        GetClientRect(hwnd, &rc);
+        HDC mem = CreateCompatibleDC(hdc);
+        HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+        HGDIOBJ old_bmp = SelectObject(mem, bmp);
+        paint_osd(mem, rc.right, rc.bottom);
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, old_bmp);
+        DeleteObject(bmp);
+        DeleteDC(mem);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_TIMER:
+        if (wp == TIMER_OSD_HOLD_ID) {
+            KillTimer(hwnd, TIMER_OSD_HOLD_ID);
+            SetTimer(hwnd, TIMER_OSD_FADE_ID, OSD_FADE_MS, NULL);
+        } else if (wp == TIMER_OSD_FADE_ID) {
+            g_app.osd_alpha -= 32;
+            if (g_app.osd_alpha <= 0) {
+                KillTimer(hwnd, TIMER_OSD_FADE_ID);
+                ShowWindow(hwnd, SW_HIDE);
+                if (!IsWindowVisible(g_app.hwnd)) trim_memory();
+            } else {
+                SetLayeredWindowAttributes(hwnd, 0, (BYTE)g_app.osd_alpha, LWA_ALPHA);
+            }
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void osd_show(void) {
+    RECT wa;
+    int ow = S(OSD_W), oh = S(OSD_H), ox, oy;
+    if (!g_app.show_osd) return;
+
+    if (!g_app.osd_hwnd) {
+        DWORD corner = DWMWCP_ROUND;
+        WNDCLASSEXW owc;
+        ZeroMemory(&owc, sizeof(owc));
+        owc.cbSize = sizeof(owc);
+        owc.lpfnWndProc = osd_proc;
+        owc.hInstance = g_app.hinst;
+        owc.lpszClassName = OSD_CLASS;
+        RegisterClassExW(&owc);
+        g_app.osd_hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            OSD_CLASS, L"", WS_POPUP,
+            0, 0, ow, oh, g_app.hwnd, NULL, g_app.hinst, NULL);
+        if (!g_app.osd_hwnd) return;
+        DwmSetWindowAttribute(g_app.osd_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+    }
+
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    ox = wa.left + ((wa.right - wa.left) - ow) / 2;
+    oy = wa.bottom - oh - S(28);
+    KillTimer(g_app.osd_hwnd, TIMER_OSD_HOLD_ID);
+    KillTimer(g_app.osd_hwnd, TIMER_OSD_FADE_ID);
+    g_app.osd_alpha = 242;
+    SetLayeredWindowAttributes(g_app.osd_hwnd, 0, (BYTE)g_app.osd_alpha, LWA_ALPHA);
+    SetWindowPos(g_app.osd_hwnd, HWND_TOPMOST, ox, oy, ow, oh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(g_app.osd_hwnd, NULL, FALSE);
+    UpdateWindow(g_app.osd_hwnd);
+    SetTimer(g_app.osd_hwnd, TIMER_OSD_HOLD_ID, OSD_HOLD_MS, NULL);
 }
 
 /* ---------- Window procedure ---------- */
@@ -3075,6 +3361,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
         g_app.power_notify = RegisterPowerSettingNotification(
             hwnd, &kGUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+        load_embedded_fonts();
         create_fonts();
         init_window_icons();
         compute_layout();
@@ -3290,6 +3577,13 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (startup_set_reg(!g_app.startup_enabled)) g_app.startup_enabled = startup_read_reg();
             InvalidateRect(hwnd, NULL, FALSE);
             break;
+        case HIT_TOGGLE_OSD:
+            g_app.show_osd = !g_app.show_osd;
+            g_app.settings_dirty = 1;
+            save_settings();
+            if (g_app.show_osd) osd_show();
+            InvalidateRect(hwnd, NULL, FALSE);
+            break;
         case HIT_TOGGLE_HOTKEY:
             g_app.recording_hk = -1;
             apply_hotkeys(!g_app.hotkey_enabled);
@@ -3431,13 +3725,13 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_HOTKEY:
         switch ((int)wp - HK_BASE_ID) {
-        case HK_BRIGHT_UP:   adjust_brightness( 10); break;
-        case HK_BRIGHT_DOWN: adjust_brightness(-10); break;
-        case HK_COLOR_NEXT:  cycle_color_slot_dir( 1); break;
-        case HK_COLOR_PREV:  cycle_color_slot_dir(-1); break;
-        case HK_MODE_NEXT:   cycle_mode_dir( 1); break;
-        case HK_MODE_PREV:   cycle_mode_dir(-1); break;
-        case HK_TOGGLE_OFF:  toggle_off_mode(); break;
+        case HK_BRIGHT_UP:   adjust_brightness( 10); osd_show(); break;
+        case HK_BRIGHT_DOWN: adjust_brightness(-10); osd_show(); break;
+        case HK_COLOR_NEXT:  cycle_color_slot_dir( 1); osd_show(); break;
+        case HK_COLOR_PREV:  cycle_color_slot_dir(-1); osd_show(); break;
+        case HK_MODE_NEXT:   cycle_mode_dir( 1); osd_show(); break;
+        case HK_MODE_PREV:   cycle_mode_dir(-1); osd_show(); break;
+        case HK_TOGGLE_OFF:  toggle_off_mode(); osd_show(); break;
         }
         return 0;
 
@@ -3565,8 +3859,13 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             UnregisterPowerSettingNotification(g_app.power_notify);
             g_app.power_notify = NULL;
         }
+        if (g_app.osd_hwnd) {
+            DestroyWindow(g_app.osd_hwnd);
+            g_app.osd_hwnd = NULL;
+        }
         remove_tray_icon();
         free_fonts();
+        unload_embedded_fonts();
         PostQuitMessage(0);
         return 0;
     }

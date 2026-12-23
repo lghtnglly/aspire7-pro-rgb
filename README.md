@@ -37,6 +37,7 @@
 - **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
 - **Brightness Control on `Static` & `Slow Rainbow`**: Adjust steady brightness (`20–100%`) in `Static` and pair `Cycle speed` (`15–60 s`) with `Brightness` (`20–100%`) in `Slow Rainbow`.
 - **Formal Bilingual Interface (`English` | `Bahasa Indonesia`)**: Switch language anytime in `Settings`; applies cleanly across the window, tray menu, and update notifications.
+- **On-Screen Display (OSD) Pill & `Poppins` Typography**: Embedded `Poppins` fonts (SIL OFL 1.1) with `Segoe UI` fallback, plus an optional lightweight bottom-center OSD pill triggered by global shortcuts showing mode, live color, and brightness before fading out after `1.5 s`.
 - **Interactive Hover States & Live Accent**: Subtle hover highlights and hand cursor across controls, with active borders and slider tracks matching the live keyboard color; paint buffers are released when minimized to tray for minimal RAM and CPU use.
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
 - **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, and automatic `rgb_key.ini` persistence next to the executable.
@@ -60,7 +61,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProRGB_Setup_v1.6.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Setup Installer (`Aspire7ProRGB_Setup_v1.7.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
@@ -89,7 +90,7 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
   installer.rc -O coff -o installer.res
 gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
-  installer.c installer.res -o Aspire7ProRGB_Setup_v1.6.0.exe `
+  installer.c installer.res -o Aspire7ProRGB_Setup_v1.7.0.exe `
   -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
 ```
 
@@ -108,6 +109,7 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 | `installer.rc` | Resource script embedding `app.ico`, `rgb_key.exe`, and `LICENSE` |
 | `assets/logo.png` | 512×512 RGBA project logo |
 | `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
+| `assets/Poppins-*.ttf` | Embedded `Poppins` Regular & SemiBold fonts (SIL OFL 1.1) |
 | `test_rgb.c` | Minimal Stage 1 console verification script (breathe + EC latency test) |
 
 ---
