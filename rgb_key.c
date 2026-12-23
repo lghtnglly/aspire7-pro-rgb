@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.3.2
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.4.0
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,10 +61,10 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.3.2"
+#define APP_VERSION         L"1.4.0"
 #define APP_VER_MAJOR       1
-#define APP_VER_MINOR       3
-#define APP_VER_PATCH       2
+#define APP_VER_MINOR       4
+#define APP_VER_PATCH       0
 
 #define IDI_APPICON         101
 
@@ -77,7 +77,7 @@
 
 #define UPD_HOST            L"api.github.com"
 #define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.3.2"
+#define UPD_UA              L"Aspire7ProRGB/1.4.0"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -106,6 +106,7 @@
 #define IDM_MODE_AMBIENT    104
 #define IDM_MODE_OFF        105
 #define IDM_EXIT            106
+#define IDM_MODE_STATIC     107
 
 /* Quiet graphite neutral ramp (/unslop). */
 #define COL_BG              RGB(20, 20, 22)    /* #141416 */
@@ -140,7 +141,8 @@ enum {
     MODE_BREATHE = 1,
     MODE_MUSIC   = 2,
     MODE_RAINBOW = 3,
-    MODE_AMBIENT = 4
+    MODE_AMBIENT = 4,
+    MODE_STATIC  = 5
 };
 
 enum {
@@ -174,6 +176,7 @@ enum {
     HIT_NONE = 0,
     HIT_TAB_CONTROL,
     HIT_TAB_SETTINGS,
+    HIT_MODE_STATIC,
     HIT_MODE_MUSIC,
     HIT_MODE_BREATHE,
     HIT_MODE_RAINBOW,
@@ -345,6 +348,7 @@ typedef struct {
     int rainbow_s;      /* 15..60  -> 15..60 s    */
     int music_sens;     /* 10..100 -> 10..100%    */
     int ambient_smooth; /* 10..100 -> 10..100%    */
+    int static_bright;  /* 20..100 -> 20..100%    */
     int idle_mode;      /* 0=disabled, 1=dim, 2=off */
     int idle_sec;       /* 1..300 s */
     int thermal_mode;   /* 0=eco, 1=balanced, 2=full */
@@ -1249,7 +1253,7 @@ static void start_update_download(void) {
 /* ---------- Keyboard-only Raw Input idle helpers ---------- */
 
 static int mode_uses_idle(int mode) {
-    return (mode == MODE_BREATHE || mode == MODE_RAINBOW);
+    return (mode == MODE_STATIC || mode == MODE_BREATHE || mode == MODE_RAINBOW);
 }
 
 static void sync_raw_input_registration(void) {
@@ -1367,7 +1371,7 @@ static void load_settings(void) {
         }
     }
 
-    g_app.mode           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"mode", MODE_BREATHE, g_app.ini_path), 0, 4);
+    g_app.mode           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"mode", MODE_BREATHE, g_app.ini_path), 0, 5);
     g_app.active_slot    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"active_slot", 5, g_app.ini_path), 0, SLOT_COUNT - 1);
     g_app.base_r         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"r", GetRValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.base_g         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"g", GetGValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
@@ -1376,6 +1380,7 @@ static void load_settings(void) {
     g_app.rainbow_s      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_s", 30, g_app.ini_path), 15, 60);
     g_app.music_sens     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"music_sens", 60, g_app.ini_path), 10, 100);
     g_app.ambient_smooth = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_smooth", 60, g_app.ini_path), 10, 100);
+    g_app.static_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"static_bright", 100, g_app.ini_path), 20, 100);
     g_app.idle_mode      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"idle_mode", IDLE_OFF, g_app.ini_path), 0, 2);
     g_app.idle_sec       = kIdleStops[idle_stop_index(clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"idle_sec", 30, g_app.ini_path), 1, 300))];
     g_app.thermal_mode   = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"thermal_mode", THERMAL_BALANCED, g_app.ini_path), 0, 2);
@@ -1406,6 +1411,7 @@ static void save_settings(void) {
     write_ini_int(L"rainbow_s", g_app.rainbow_s);
     write_ini_int(L"music_sens", g_app.music_sens);
     write_ini_int(L"ambient_smooth", g_app.ambient_smooth);
+    write_ini_int(L"static_bright", g_app.static_bright);
     write_ini_int(L"idle_mode", g_app.idle_mode);
     write_ini_int(L"idle_sec", g_app.idle_sec);
     write_ini_int(L"thermal_mode", g_app.thermal_mode);
@@ -1472,6 +1478,7 @@ static HICON create_fallback_icon(unsigned char r, unsigned char g, unsigned cha
 
 static const WCHAR *mode_name(int mode) {
     switch (mode) {
+    case MODE_STATIC:  return L"Static";
     case MODE_MUSIC:   return L"Music Sync";
     case MODE_BREATHE: return L"Slow Breathe";
     case MODE_RAINBOW: return L"Slow Rainbow";
@@ -1580,7 +1587,7 @@ static void set_frame_timer(int interval_ms) {
 
 static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
     int prev_mode = g_app.mode;
-    g_app.mode = clamp_int(new_mode, MODE_OFF, MODE_AMBIENT);
+    g_app.mode = clamp_int(new_mode, MODE_OFF, MODE_STATIC);
     g_app.idle_state = IDLE_STATE_ACTIVE;
     g_app.idle_fade = 1.0f;
     QueryPerformanceCounter(&g_app.last_tick_qpc);
@@ -1604,7 +1611,13 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
     } else {
         ec_gate_on();
         QueryPerformanceCounter(&g_app.anim_start);
-        if (g_app.mode == MODE_BREATHE) {
+        if (g_app.mode == MODE_STATIC) {
+            double sc = (double)g_app.static_bright / 100.0;
+            ec_send_rgb((unsigned char)lround(sc * (double)g_app.base_r),
+                        (unsigned char)lround(sc * (double)g_app.base_g),
+                        (unsigned char)lround(sc * (double)g_app.base_b), 1);
+            g_app.status_text = g_app.ec.fn_set ? L"Static" : L"Keyboard unavailable";
+        } else if (g_app.mode == MODE_BREATHE) {
             ec_send_rgb(0, 0, 0, 1);
             g_app.status_text = g_app.ec.fn_set ? L"Breathing" : L"Keyboard unavailable";
         } else if (g_app.mode == MODE_RAINBOW) {
@@ -1641,11 +1654,12 @@ static void apply_mode(int new_mode, int persist) {
 static void cycle_mode(void) {
     int next;
     switch (g_app.mode) {
-    case MODE_MUSIC:   next = MODE_BREATHE; break;
+    case MODE_STATIC:  next = MODE_BREATHE; break;
     case MODE_BREATHE: next = MODE_RAINBOW; break;
-    case MODE_RAINBOW: next = MODE_AMBIENT; break;
+    case MODE_RAINBOW: next = MODE_MUSIC;   break;
+    case MODE_MUSIC:   next = MODE_AMBIENT; break;
     case MODE_AMBIENT: next = MODE_OFF;     break;
-    default:           next = MODE_MUSIC;   break;
+    default:           next = MODE_STATIC;  break;
     }
     apply_mode(next, 1);
 }
@@ -1714,7 +1728,14 @@ static void on_frame_tick(void) {
         g_app.idle_fade = 1.0f;
     }
 
-    if (g_app.mode == MODE_BREATHE) {
+    if (g_app.mode == MODE_STATIC) {
+        double scale = ((double)g_app.static_bright / 100.0) * (double)g_app.idle_fade;
+        r = (unsigned char)lround(scale * (double)g_app.base_r);
+        g = (unsigned char)lround(scale * (double)g_app.base_g);
+        b = (unsigned char)lround(scale * (double)g_app.base_b);
+        if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
+            g_app.status_text = L"Static";
+    } else if (g_app.mode == MODE_BREATHE) {
         double elapsed_ms, dur_ms, phase, wave, level;
         elapsed_ms = (double)(now_qpc.QuadPart - g_app.anim_start.QuadPart) * 1000.0
                      / (double)g_app.qpc_freq.QuadPart;
@@ -1802,16 +1823,19 @@ static void compute_layout(void) {
         int m_y1 = S(120), m_h = S(30);
         int w3 = (cw - gap * 2) / 3;
         int m_y2 = m_y1 + m_h + gap;
-        int w2 = (cw - gap) / 2;
         int sw_y1 = S(243), sw_h = S(26), sw_gap = S(4);
         int sw_w = (cw - sw_gap * (SLOT_COUNT - 1)) / SLOT_COUNT;
         int extra = g_app.picker_open ? S(PICKER_EXTRA_H) : 0;
 
-        SetRect(&g_app.rc_ctrl[HIT_MODE_MUSIC],   cx, m_y1, cx + w3, m_y1 + m_h);
+        /* Balanced 2x3 mode grid:
+         * Row 1: Static | Slow Breathe | Slow Rainbow
+         * Row 2: Music Sync | Screen Ambient | Off */
+        SetRect(&g_app.rc_ctrl[HIT_MODE_STATIC],  cx, m_y1, cx + w3, m_y1 + m_h);
         SetRect(&g_app.rc_ctrl[HIT_MODE_BREATHE], cx + w3 + gap, m_y1, cx + w3 * 2 + gap, m_y1 + m_h);
         SetRect(&g_app.rc_ctrl[HIT_MODE_RAINBOW], cx + (w3 + gap) * 2, m_y1, cx + cw, m_y1 + m_h);
-        SetRect(&g_app.rc_ctrl[HIT_MODE_AMBIENT], cx, m_y2, cx + w2, m_y2 + m_h);
-        SetRect(&g_app.rc_ctrl[HIT_MODE_OFF],     cx + w2 + gap, m_y2, cx + cw, m_y2 + m_h);
+        SetRect(&g_app.rc_ctrl[HIT_MODE_MUSIC],   cx, m_y2, cx + w3, m_y2 + m_h);
+        SetRect(&g_app.rc_ctrl[HIT_MODE_AMBIENT], cx + w3 + gap, m_y2, cx + w3 * 2 + gap, m_y2 + m_h);
+        SetRect(&g_app.rc_ctrl[HIT_MODE_OFF],     cx + (w3 + gap) * 2, m_y2, cx + cw, m_y2 + m_h);
 
         /* Edit pill in Base color card header */
         SetRect(&g_app.rc_ctrl[HIT_CUSTOM], cx + cw - S(48), S(220), cx + cw, S(238));
@@ -2000,18 +2024,21 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     int uses_base = (g_app.mode != MODE_RAINBOW && g_app.mode != MODE_AMBIENT);
     int extra = g_app.picker_open ? S(PICKER_EXTRA_H) : 0;
 
-    static const WCHAR *kModeLabels[5] = {
-        L"Music Sync", L"Slow Breathe", L"Slow Rainbow", L"Screen Ambient", L"Off"
+    static const WCHAR *kModeLabels[6] = {
+        L"Static", L"Slow Breathe", L"Slow Rainbow", L"Music Sync", L"Screen Ambient", L"Off"
     };
-    static const int kModeIds[5] = {
-        HIT_MODE_MUSIC, HIT_MODE_BREATHE, HIT_MODE_RAINBOW, HIT_MODE_AMBIENT, HIT_MODE_OFF
+    static const int kModeIds[6] = {
+        HIT_MODE_STATIC, HIT_MODE_BREATHE, HIT_MODE_RAINBOW,
+        HIT_MODE_MUSIC, HIT_MODE_AMBIENT, HIT_MODE_OFF
     };
-    static const int kModeVals[5] = {
-        MODE_MUSIC, MODE_BREATHE, MODE_RAINBOW, MODE_AMBIENT, MODE_OFF
+    static const int kModeVals[6] = {
+        MODE_STATIC, MODE_BREATHE, MODE_RAINBOW,
+        MODE_MUSIC, MODE_AMBIENT, MODE_OFF
     };
     const WCHAR *hint = L"";
 
     switch (g_app.mode) {
+    case MODE_STATIC:  hint = L"Steady single color"; break;
     case MODE_MUSIC:   hint = L"Pulses smoothly with system audio"; break;
     case MODE_BREATHE: hint = L"Calm fade in and out"; break;
     case MODE_RAINBOW: hint = L"Gradual full-color transition"; break;
@@ -2047,7 +2074,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     DrawTextW(hdc, L"Mode", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     SelectObject(hdc, g_app.font_small);
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < 6; i++) {
         int id = kModeIds[i];
         int active = (g_app.mode == kModeVals[i]);
         int hov = (g_app.hover_id == id);
@@ -2141,7 +2168,11 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     } else {
         const WCHAR *slabel = L"";
         int sval = 0, smin = 0, smax = 100;
-        if (g_app.mode == MODE_BREATHE) {
+        if (g_app.mode == MODE_STATIC) {
+            slabel = L"Brightness";
+            sval = g_app.static_bright; smin = 20; smax = 100;
+            swprintf(buf, 64, L"%d%%", sval);
+        } else if (g_app.mode == MODE_BREATHE) {
             slabel = L"Breathe cycle";
             sval = g_app.breathe_ds; smin = 40; smax = 150;
             swprintf(buf, 64, L"%d.%d s", sval / 10, sval % 10);
@@ -2460,7 +2491,10 @@ static void update_slider_from_x(int id, int x) {
     int clamped = clamp_int(x, left, right);
 
     if (id == HIT_SLIDER_CTX) {
-        if (g_app.mode == MODE_BREATHE) {
+        if (g_app.mode == MODE_STATIC) {
+            int v = clamp_int(20 + MulDiv(clamped - left, 100 - 20, right - left), 20, 100);
+            if (v != g_app.static_bright) { g_app.static_bright = v; g_app.settings_dirty = 1; }
+        } else if (g_app.mode == MODE_BREATHE) {
             int v = clamp_int(40 + MulDiv(clamped - left, 150 - 40, right - left), 40, 150);
             if (v != g_app.breathe_ds) { g_app.breathe_ds = v; g_app.settings_dirty = 1; }
         } else if (g_app.mode == MODE_RAINBOW) {
@@ -2493,9 +2527,10 @@ static void show_tray_menu(void) {
 
     AppendMenuW(menu, MF_STRING, IDM_OPEN, L"Open");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_MUSIC ? MF_CHECKED : 0),   IDM_MODE_MUSIC,   L"Music Sync");
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_STATIC ? MF_CHECKED : 0),  IDM_MODE_STATIC,  L"Static");
     AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_BREATHE ? MF_CHECKED : 0), IDM_MODE_BREATHE, L"Slow Breathe");
     AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_RAINBOW ? MF_CHECKED : 0), IDM_MODE_RAINBOW, L"Slow Rainbow");
+    AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_MUSIC ? MF_CHECKED : 0),   IDM_MODE_MUSIC,   L"Music Sync");
     AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_AMBIENT ? MF_CHECKED : 0), IDM_MODE_AMBIENT, L"Screen Ambient");
     AppendMenuW(menu, MF_STRING | (g_app.mode == MODE_OFF ? MF_CHECKED : 0),     IDM_MODE_OFF,     L"Off");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
@@ -2514,6 +2549,7 @@ static void show_tray_menu(void) {
         ShowWindow(g_app.hwnd, SW_RESTORE);
         SetForegroundWindow(g_app.hwnd);
         break;
+    case IDM_MODE_STATIC:  apply_mode(MODE_STATIC, 1); break;
     case IDM_MODE_MUSIC:   apply_mode(MODE_MUSIC, 1); break;
     case IDM_MODE_BREATHE: apply_mode(MODE_BREATHE, 1); break;
     case IDM_MODE_RAINBOW: apply_mode(MODE_RAINBOW, 1); break;
@@ -2675,6 +2711,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             compute_layout();
             InvalidateRect(hwnd, NULL, FALSE);
             break;
+        case HIT_MODE_STATIC:  apply_mode(MODE_STATIC, 1); compute_layout(); break;
         case HIT_MODE_MUSIC:   apply_mode(MODE_MUSIC, 1); compute_layout(); break;
         case HIT_MODE_BREATHE: apply_mode(MODE_BREATHE, 1); compute_layout(); break;
         case HIT_MODE_RAINBOW: apply_mode(MODE_RAINBOW, 1); compute_layout(); break;
@@ -2827,7 +2864,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         d = GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1;
         if (hit == HIT_SLIDER_CTX) {
             int changed = 0;
-            if (g_app.mode == MODE_BREATHE) {
+            if (g_app.mode == MODE_STATIC) {
+                int v = clamp_int(g_app.static_bright + d * 5, 20, 100);
+                if (v != g_app.static_bright) { g_app.static_bright = v; changed = 1; }
+            } else if (g_app.mode == MODE_BREATHE) {
                 int v = clamp_int(g_app.breathe_ds + d * 5, 40, 150);
                 if (v != g_app.breathe_ds) { g_app.breathe_ds = v; changed = 1; }
             } else if (g_app.mode == MODE_RAINBOW) {

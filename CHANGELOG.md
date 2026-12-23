@@ -2,6 +2,14 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.4.0] - 2026-12-23
+
+### Added
+- **`Static` mode**: steady single color with adjustable brightness (`20–100%`), keyboard-only Idle Auto-Off / Auto-Dim with smooth fade-out/in, LED Thermal Care, delta-checked zero-traffic steady state, and `Ctrl + Alt + C` color cycling.
+
+### Changed
+- Balanced the Control tab mode selector into a clean **2×3 grid** (`Static`, `Slow Breathe`, `Slow Rainbow`, `Music Sync`, `Screen Ambient`, `Off`) and added `Static` to the tray menu and `Ctrl + Alt + K` cycle.
+
 ## [v1.3.2] - 2026-12-23
 
 ### Changed
