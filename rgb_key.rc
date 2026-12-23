@@ -3,8 +3,8 @@
 101 ICON "assets\\app.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,5,0,0
-PRODUCTVERSION 1,5,0,0
+FILEVERSION 1,6,0,0
+PRODUCTVERSION 1,6,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS__WINDOWS32
@@ -17,12 +17,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "lghtnglly\0"
             VALUE "FileDescription",  "Aspire 7 Pro RGB Keyboard Controller\0"
-            VALUE "FileVersion",      "1.5.0.0\0"
+            VALUE "FileVersion",      "1.6.0.0\0"
             VALUE "InternalName",     "rgb_key\0"
             VALUE "LegalCopyright",   "Copyright (c) 2026 lghtnglly\0"
             VALUE "OriginalFilename", "rgb_key.exe\0"
             VALUE "ProductName",      "Aspire 7 Pro RGB\0"
-            VALUE "ProductVersion",   "1.5.0.0\0"
+            VALUE "ProductVersion",   "1.6.0.0\0"
         END
     END
     BLOCK "VarFileInfo"

@@ -2,6 +2,20 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.6.0] - 2026-12-23
+
+### Added
+- **Ergonomic customizable arrow-key global shortcuts** in `Settings` with click-to-rebind recorder, conflict detection indicator, and one-click `Reset`:
+  - `Alt + Shift + Up / Down`: brightness `+10% / -10%` (across active modes)
+  - `Alt + Shift + Right / Left`: next / previous color slot
+  - `Ctrl + Alt + Right / Left`: next / previous mode
+  - `Ctrl + Alt + Down`: toggle Off and last active mode
+- **Interactive hover states and live color-matched accent stroke**: subtle surface lift, hairline highlight, and hand cursor across interactive controls, with active borders, slider tracks, and preview accents following the live keyboard color.
+
+### Changed
+- **Zero-paint tray discipline**: skips repaints, releases cached offscreen paint surfaces, and trims memory while hidden in the system tray.
+- Updated `Aspire7ProRGB_Setup_v1.6.0.exe` to bundle `v1.6.0`.
+
 ## [v1.5.0] - 2026-12-23
 
 ### Added

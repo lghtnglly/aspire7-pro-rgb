@@ -32,11 +32,12 @@
 - **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
 - **6 Customizable High-Contrast LED Colors + Inline Editor**: 6 contrasting, LED-calibrated colors in a single clean row ordered for dramatic cycle jumps (Red, Blue, Yellow, Purple, Green, Cyan); edit any slot inline with the built-in dark Hue/Saturation picker (`Edit`) and live `#RRGGBB` readout, with one-click `Reset` to defaults.
 - **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
-- **`Fn + *` Sync & Global Hotkeys**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`, plus optional `Ctrl + Alt + K` (cycle modes), `Ctrl + Alt + C` (cycle 6 color slots), and `Ctrl + Alt + O` (instant Off).
+- **`Fn + *` Sync & Customizable Arrow Shortcuts**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`. Includes 7 conflict-aware, click-to-rebind global shortcuts in `Settings`: `Alt+Shift+Up/Down` (brightness), `Alt+Shift+Left/Right` (color), `Ctrl+Alt+Left/Right` (mode), and `Ctrl+Alt+Down` (toggle Off). *(Note: Windows apps cannot bind the hardware `Fn` key directly because it is handled in firmware, so arrow combinations are used by default and can be rebound to any preferred keys.)*
 - **Keyboard-Only Idle Auto-Off / Auto-Dim**: Defaults to **Auto-Off** after 30 s (`1–300 s`) with smooth fade-out (~1.5 s) and fade-in on keypress. Uses Win32 Raw Input (keyboard only — mouse/touchpad movement does not wake or reset idle; no key codes are read or logged). Applies to `Static`, `Slow Breathe`, and `Slow Rainbow` while `Music Sync` and `Screen Ambient` stay **always on**.
 - **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
 - **Brightness Control on `Static` & `Slow Rainbow`**: Adjust steady brightness (`20–100%`) in `Static` and pair `Cycle speed` (`15–60 s`) with `Brightness` (`20–100%`) in `Slow Rainbow`.
 - **Formal Bilingual Interface (`English` | `Bahasa Indonesia`)**: Switch language anytime in `Settings`; applies cleanly across the window, tray menu, and update notifications.
+- **Interactive Hover States & Live Accent**: Subtle hover highlights and hand cursor across controls, with active borders and slider tracks matching the live keyboard color; paint buffers are released when minimized to tray for minimal RAM and CPU use.
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
 - **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, and automatic `rgb_key.ini` persistence next to the executable.
 
@@ -59,7 +60,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProRGB_Setup_v1.5.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Setup Installer (`Aspire7ProRGB_Setup_v1.6.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
@@ -88,7 +89,7 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
   installer.rc -O coff -o installer.res
 gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
-  installer.c installer.res -o Aspire7ProRGB_Setup_v1.5.0.exe `
+  installer.c installer.res -o Aspire7ProRGB_Setup_v1.6.0.exe `
   -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
 ```
 
