@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.3.0
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.3.1
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,10 +61,10 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.3.0"
+#define APP_VERSION         L"1.3.1"
 #define APP_VER_MAJOR       1
 #define APP_VER_MINOR       3
-#define APP_VER_PATCH       0
+#define APP_VER_PATCH       1
 
 #define IDI_APPICON         101
 
@@ -77,7 +77,7 @@
 
 #define UPD_HOST            L"api.github.com"
 #define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.3.0"
+#define UPD_UA              L"Aspire7ProRGB/1.3.1"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -122,7 +122,9 @@
 /* Base client dimensions at 96 DPI. */
 #define WIN_W               360
 #define WIN_H_BASE          442
-#define PICKER_EXTRA_H      66
+#define WIN_H_CONTROL       410
+#define PICKER_EXTRA_H      72
+#define SLOT_COUNT          8
 
 /* Ambient sampling grid (16x9). */
 #define AMB_W               16
@@ -185,14 +187,6 @@ enum {
     HIT_SWATCH_5,
     HIT_SWATCH_6,
     HIT_SWATCH_7,
-    HIT_SWATCH_8,
-    HIT_SWATCH_9,
-    HIT_SWATCH_10,
-    HIT_SWATCH_11,
-    HIT_SWATCH_12,
-    HIT_SWATCH_13,
-    HIT_SWATCH_14,
-    HIT_SWATCH_15,
     HIT_CUSTOM,
     HIT_RESET_SLOTS,
     HIT_PICKER_HUE,
@@ -221,26 +215,16 @@ typedef int (*PFN_GetDCHU_Data_Buffer)(int command, unsigned char *buffer);
 typedef int (*PFN_SetDCHU_Data)(int command, unsigned char *buffer, int length);
 typedef int (*PFN_ReadAppSettings)(int page, int offset, int length, unsigned char *buffer);
 
-/* 16 maximally distinct, vivid, LED-calibrated default base color slots (2x8 grid). */
-static const COLORREF kDefaultSlots[16] = {
-    /* Row 1: warm -> green */
-    RGB(255,   0,   0), /*  0 #FF0000 Red     */
-    RGB(255,  56,   0), /*  1 #FF3800 Red-Org */
-    RGB(255, 120,   0), /*  2 #FF7800 Orange  */
-    RGB(255, 184,   0), /*  3 #FFB800 Amber   */
-    RGB(255, 230,   0), /*  4 #FFE600 Yellow  */
-    RGB(157, 255,   0), /*  5 #9DFF00 Lime    */
-    RGB(  0, 255,   0), /*  6 #00FF00 Green   */
-    RGB(  0, 255, 127), /*  7 #00FF7F Spring  */
-    /* Row 2: cyan -> magenta */
-    RGB(  0, 255, 208), /*  8 #00FFD0 Aqua    */
-    RGB(  0, 200, 255), /*  9 #00C8FF Cyan    */
-    RGB(  0, 102, 255), /* 10 #0066FF Sky     */
-    RGB(  0,   0, 255), /* 11 #0000FF Blue    */
-    RGB( 85,   0, 255), /* 12 #5500FF Indigo  */
-    RGB(153,   0, 255), /* 13 #9900FF Violet  */
-    RGB(224,   0, 255), /* 14 #E000FF Orchid  */
-    RGB(255,   0, 136)  /* 15 #FF0088 Magenta */
+/* 8 maximally distinct, vivid, LED-calibrated default base color slots (single row). */
+static const COLORREF kDefaultSlots[SLOT_COUNT] = {
+    RGB(255,   0,   0), /* 0 #FF0000 Red     */
+    RGB(255,  85,   0), /* 1 #FF5500 Orange  */
+    RGB(255, 230,   0), /* 2 #FFE600 Yellow  */
+    RGB(  0, 255,   0), /* 3 #00FF00 Green   */
+    RGB(  0, 229, 255), /* 4 #00E5FF Cyan    */
+    RGB(  0,  43, 255), /* 5 #002BFF Blue    */
+    RGB(157,   0, 255), /* 6 #9D00FF Purple  */
+    RGB(255,   0, 153)  /* 7 #FF0099 Magenta */
 };
 
 /* Discrete stops for idle timeout: 1..10 (1s), 15..60 (5s), 75..300 (15s). */
@@ -359,7 +343,7 @@ typedef struct {
     /* Persisted settings */
     int mode;
     int active_slot;
-    COLORREF slots[16];
+    COLORREF slots[SLOT_COUNT];
     unsigned char base_r, base_g, base_b;
     int breathe_ds;     /* 40..150 -> 4.0..15.0 s */
     int rainbow_s;      /* 15..60  -> 15..60 s    */
@@ -424,9 +408,11 @@ static void trim_memory(void) {
 }
 
 static int cur_win_h(void) {
-    return (g_app.tab == TAB_CONTROL && g_app.picker_open && !g_app.upd.show_modal)
-        ? (WIN_H_BASE + PICKER_EXTRA_H)
-        : WIN_H_BASE;
+    if (g_app.upd.show_modal) return WIN_H_BASE;
+    if (g_app.tab == TAB_CONTROL) {
+        return g_app.picker_open ? (WIN_H_CONTROL + PICKER_EXTRA_H) : WIN_H_CONTROL;
+    }
+    return WIN_H_BASE;
 }
 
 static void resize_window_to_state(void) {
@@ -1376,7 +1362,7 @@ static void load_settings(void) {
     int i;
     WCHAR key[16], buf[16];
 
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < SLOT_COUNT; i++) {
         g_app.slots[i] = kDefaultSlots[i];
         swprintf(key, 16, L"slot%d", i);
         if (GetPrivateProfileStringW(L"rgb_key", key, L"", buf, 16, g_app.ini_path) == 6) {
@@ -1386,7 +1372,7 @@ static void load_settings(void) {
     }
 
     g_app.mode           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"mode", MODE_BREATHE, g_app.ini_path), 0, 4);
-    g_app.active_slot    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"active_slot", 9, g_app.ini_path), 0, 15);
+    g_app.active_slot    = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"active_slot", 4, g_app.ini_path), 0, SLOT_COUNT - 1);
     g_app.base_r         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"r", GetRValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.base_g         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"g", GetGValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", GetBValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
@@ -1429,7 +1415,7 @@ static void save_settings(void) {
     write_ini_int(L"thermal_mode", g_app.thermal_mode);
     write_ini_int(L"hotkey_enabled", g_app.hotkey_enabled);
     write_ini_int(L"auto_update", g_app.auto_update);
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < SLOT_COUNT; i++) {
         swprintf(key, 16, L"slot%d", i);
         swprintf(buf, 16, L"%02X%02X%02X",
                  GetRValue(g_app.slots[i]), GetGValue(g_app.slots[i]), GetBValue(g_app.slots[i]));
@@ -1821,9 +1807,8 @@ static void compute_layout(void) {
         int w3 = (cw - gap * 2) / 3;
         int m_y2 = m_y1 + m_h + gap;
         int w2 = (cw - gap) / 2;
-        int sw_y1 = S(243), sw_h = S(24), sw_gap = S(4);
-        int sw_w = (cw - sw_gap * 7) / 8;
-        int sw_y2 = sw_y1 + sw_h + sw_gap;
+        int sw_y1 = S(243), sw_h = S(26), sw_gap = S(4);
+        int sw_w = (cw - sw_gap * (SLOT_COUNT - 1)) / SLOT_COUNT;
         int extra = g_app.picker_open ? S(PICKER_EXTRA_H) : 0;
 
         SetRect(&g_app.rc_ctrl[HIT_MODE_MUSIC],   cx, m_y1, cx + w3, m_y1 + m_h);
@@ -1835,22 +1820,21 @@ static void compute_layout(void) {
         /* Edit pill in Base color card header */
         SetRect(&g_app.rc_ctrl[HIT_CUSTOM], cx + cw - S(48), S(220), cx + cw, S(238));
 
-        /* 16 swatches (2x8) */
-        for (i = 0; i < 8; i++) {
+        /* 8 swatches (single compact row) */
+        for (i = 0; i < SLOT_COUNT; i++) {
             int x = cx + i * (sw_w + sw_gap);
-            int right = (i == 7) ? (cx + cw) : (x + sw_w);
+            int right = (i == SLOT_COUNT - 1) ? (cx + cw) : (x + sw_w);
             SetRect(&g_app.rc_ctrl[HIT_SWATCH_0 + i], x, sw_y1, right, sw_y1 + sw_h);
-            SetRect(&g_app.rc_ctrl[HIT_SWATCH_8 + i], x, sw_y2, right, sw_y2 + sw_h);
         }
 
         if (g_app.picker_open) {
-            SetRect(&g_app.rc_ctrl[HIT_RESET_SLOTS], cx + cw - S(48), S(300), cx + cw, S(316));
-            SetRect(&g_app.rc_ctrl[HIT_PICKER_HUE],  cx, S(319), cx + cw, S(335));
-            SetRect(&g_app.rc_ctrl[HIT_PICKER_SAT],  cx, S(353), cx + cw, S(369));
+            SetRect(&g_app.rc_ctrl[HIT_RESET_SLOTS], cx + cw - S(48), S(274), cx + cw, S(290));
+            SetRect(&g_app.rc_ctrl[HIT_PICKER_HUE],  cx, S(293), cx + cw, S(309));
+            SetRect(&g_app.rc_ctrl[HIT_PICKER_SAT],  cx, S(327), cx + cw, S(343));
         }
 
         if (g_app.mode != MODE_OFF) {
-            SetRect(&g_app.rc_ctrl[HIT_SLIDER_CTX], cx, S(349) + extra, cx + cw, S(373) + extra);
+            SetRect(&g_app.rc_ctrl[HIT_SLIDER_CTX], cx, S(317) + extra, cx + cw, S(341) + extra);
         }
     } else {
         /* Idle power saving */
@@ -2084,8 +2068,8 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     SetRect(&rc, cx, S(188), cx + cw, S(204));
     DrawTextW(hdc, hint, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
-    /* Card 2: 16 editable LED color slots + inline Hue/Sat picker */
-    SetRect(&card, pad, S(216), pad + inner_w, S(310) + extra);
+    /* Card 2: 8 distinct editable LED color slots + inline Hue/Sat picker */
+    SetRect(&card, pad, S(216), pad + inner_w, S(278) + extra);
     draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
 
     SelectObject(hdc, g_app.font_label);
@@ -2113,7 +2097,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     }
 
     (void)cur_rgb;
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < SLOT_COUNT; i++) {
         int id = HIT_SWATCH_0 + i;
         int sel = (uses_base && i == g_app.active_slot);
         int hov = (g_app.hover_id == id);
@@ -2130,7 +2114,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     if (g_app.picker_open) {
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_MUTED);
-        SetRect(&rc, cx, S(300), cx + S(120), S(316));
+        SetRect(&rc, cx, S(274), cx + S(120), S(290));
         swprintf(buf, 64, L"Hue  %d\u00B0", (int)lroundf(g_app.picker_hue));
         DrawTextW(hdc, buf, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
@@ -2142,7 +2126,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         draw_spectrum_bar(hdc, &g_app.rc_ctrl[HIT_PICKER_HUE], 0);
 
         SetTextColor(hdc, COL_MUTED);
-        SetRect(&rc, cx, S(338), cx + cw, S(351));
+        SetRect(&rc, cx, S(312), cx + cw, S(325));
         DrawTextW(hdc, L"Saturation", -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         swprintf(buf, 64, L"%d%%", (int)lroundf(g_app.picker_sat * 100.0f));
         DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
@@ -2150,7 +2134,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
     }
 
     /* Card 3: Contextual slider */
-    SetRect(&card, pad, S(320) + extra, pad + inner_w, S(384) + extra);
+    SetRect(&card, pad, S(288) + extra, pad + inner_w, S(352) + extra);
     draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
 
     if (g_app.mode == MODE_OFF) {
@@ -2180,7 +2164,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         }
         SelectObject(hdc, g_app.font_label);
         SetTextColor(hdc, COL_SECONDARY);
-        SetRect(&rc, cx, S(327) + extra, cx + cw, S(345) + extra);
+        SetRect(&rc, cx, S(295) + extra, cx + cw, S(313) + extra);
         DrawTextW(hdc, slabel, -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         SelectObject(hdc, g_app.font_small);
         SetTextColor(hdc, COL_TEXT);
@@ -2432,7 +2416,7 @@ static void set_base_color(COLORREF col, int sync_picker, int update_slot) {
     g_app.base_r = GetRValue(col);
     g_app.base_g = GetGValue(col);
     g_app.base_b = GetBValue(col);
-    if (update_slot && g_app.active_slot >= 0 && g_app.active_slot < 16) {
+    if (update_slot && g_app.active_slot >= 0 && g_app.active_slot < SLOT_COUNT) {
         g_app.slots[g_app.active_slot] = col;
     }
     if (sync_picker) sync_picker_from_base();
@@ -2444,7 +2428,7 @@ static void set_base_color(COLORREF col, int sync_picker, int update_slot) {
 }
 
 static void cycle_color_slot(void) {
-    g_app.active_slot = (g_app.active_slot + 1) % 16;
+    g_app.active_slot = (g_app.active_slot + 1) % SLOT_COUNT;
     set_base_color(g_app.slots[g_app.active_slot], 1, 0);
     g_app.settings_dirty = 1;
     save_settings();
@@ -2452,7 +2436,7 @@ static void cycle_color_slot(void) {
 
 static void reset_default_slots(void) {
     int i;
-    for (i = 0; i < 16; i++) g_app.slots[i] = kDefaultSlots[i];
+    for (i = 0; i < SLOT_COUNT; i++) g_app.slots[i] = kDefaultSlots[i];
     set_base_color(g_app.slots[g_app.active_slot], 1, 0);
     g_app.settings_dirty = 1;
     save_settings();
@@ -2700,10 +2684,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case HIT_MODE_RAINBOW: apply_mode(MODE_RAINBOW, 1); compute_layout(); break;
         case HIT_MODE_AMBIENT: apply_mode(MODE_AMBIENT, 1); compute_layout(); break;
         case HIT_MODE_OFF:     apply_mode(MODE_OFF, 1); compute_layout(); break;
-        case HIT_SWATCH_0:  case HIT_SWATCH_1:  case HIT_SWATCH_2:  case HIT_SWATCH_3:
-        case HIT_SWATCH_4:  case HIT_SWATCH_5:  case HIT_SWATCH_6:  case HIT_SWATCH_7:
-        case HIT_SWATCH_8:  case HIT_SWATCH_9:  case HIT_SWATCH_10: case HIT_SWATCH_11:
-        case HIT_SWATCH_12: case HIT_SWATCH_13: case HIT_SWATCH_14: case HIT_SWATCH_15: {
+        case HIT_SWATCH_0: case HIT_SWATCH_1: case HIT_SWATCH_2: case HIT_SWATCH_3:
+        case HIT_SWATCH_4: case HIT_SWATCH_5: case HIT_SWATCH_6: case HIT_SWATCH_7: {
             int slot = hit - HIT_SWATCH_0;
             COLORREF c = g_app.slots[slot];
             if (g_app.active_slot != slot ||
@@ -3081,7 +3063,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE hprev, LPWSTR cmdline, int show) 
         return 1;
     }
 
-    SetRect(&wr, 0, 0, S(WIN_W), S(WIN_H_BASE));
+    SetRect(&wr, 0, 0, S(WIN_W), S(cur_win_h()));
     AdjustWindowRectEx(&wr, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE, 0);
     win_w = wr.right - wr.left;
     win_h = wr.bottom - wr.top;

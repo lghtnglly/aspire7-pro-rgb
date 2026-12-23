@@ -2,6 +2,12 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.3.1] - 2026-12-23
+
+### Changed
+- **Streamlined base palette to 8 distinct LED-calibrated colors** in a single compact row (`#FF0000` Red, `#FF5500` Orange, `#FFE600` Yellow, `#00FF00` Green, `#00E5FF` Cyan, `#002BFF` Blue, `#9D00FF` Purple, `#FF0099` Magenta) — all customizable via inline `Edit` + `Reset` and cycled with `Ctrl + Alt + C`.
+- Tightened Control tab vertical layout after removing the second swatch row.
+
 ## [v1.3.0] - 2026-12-23
 
 ### Added
