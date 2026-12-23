@@ -1,0 +1,11 @@
+# OEM DLL inspection folder (never commit proprietary binaries)
+inspect/
+
+# User configuration
+rgb_key.ini
+
+# Build artifacts & binaries (distributed via GitHub Releases)
+*.o
+*.res
+rgb_key.exe
+test_rgb.exe

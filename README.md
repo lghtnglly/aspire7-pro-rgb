@@ -1,0 +1,94 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Aspire 7 Pro RGB" width="140" />
+</p>
+
+<h1 align="center">Aspire 7 Pro RGB</h1>
+
+<p align="center">
+  Ultra-lightweight native Win32 C keyboard RGB controller for the Acer Aspire 7 Pro (A715-59G).<br />
+  No Electron, no background bloat, no admin rights, and zero EEPROM/Flash wear.
+</p>
+
+---
+
+## Supported Hardware
+
+- **Laptop**: Acer Aspire 7 Pro (`Aspire A715-59G`, baseboard `Kelilu_RTH`, Insyde BIOS)
+- **Keyboard**: Clevo/Insyde **1-zone RGB** (`KBType = 0x06`, command `0x67`, subcommand `0xF0`)
+- **Interface**: Dynamically loads the OEM `InsydeDCHU.dll` installed with Control Center 3.0 (`C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll`)
+- **Privileges**: Runs as a normal user (non-admin)
+
+> **Note:** This app leaves OEM Control Center files, services (`CCDCHUService`, `HKClipSvc`), and `FnKey.exe` completely untouched.
+
+---
+
+## Features
+
+- **Music Sync**: Native Windows **WASAPI Loopback** bass/beat reactive lighting (supports IEEE float 32-bit and 16-bit PCM fallback, ~160 Hz low-pass filter, adaptive peak tracking, and automatic reconnect on audio device changes). Captured only while Music Sync is active.
+- **Slow Smooth Breathe**: Cosine wave with gamma 2.2 correction (`4.0–15.0 s` cycle), dimming R/G/B channels directly for smooth fades.
+- **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
+- **Screen Ambient Sync**: Lightweight dominant screen color sampling (~15 Hz via a single reusable 16×9 GDI DIB surface) with adjustable smoothing.
+- **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and idles at 0% CPU.
+- **Idle Auto-Dim / Auto-Off**: Uses `GetLastInputInfo()` with a configurable `1–300 s` timeout to dim or turn off the backlight when idle, waking immediately on input.
+- **Start with Windows**: Optional toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray` flag).
+- **Global Hotkey (`Ctrl + Alt + K`)**: Optional hotkey to cycle modes from any application.
+- **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, 6 color presets + custom color picker, saved automatically to `rgb_key.ini` next to the executable.
+
+---
+
+## Safety Architecture
+
+- **Volatile EC updates only**: Uses `SetDCHU_Data(0x67, ...)` (`IOCTL 0x00322400`). `WriteAppSettings` is **never** resolved or called, preventing persistent NVRAM/EEPROM/Flash wear.
+- **Read-only OEM color restore**: Reads `Page2[0x51..0x53]` once via `ReadAppSettings` so `Off` and `Exit` darken the keyboard (`0xF4 = 0x00`) while pre-loading the saved OEM color into `0xF0` and keeping the `0xE0` gate armed. Pressing `Fn + *` afterwards brings the OEM backlight back immediately without opening Control Center.
+- **Rate-limited & delta-checked**: Updates are capped at `35 ms` (~28.6 Hz) and skipped whenever the packed 7-bit RGB payload has not changed.
+- **Sleep/resume aware**: Handles `WM_POWERBROADCAST` (`PBT_APMRESUMEAUTOMATIC`, `PBT_APMRESUMESUSPEND`, and display off→on transitions) to re-arm the live volatile gate and active color after wake.
+- **Single-instance**: Uses a local named mutex so launching a second time focuses the existing window.
+
+---
+
+## Quick Start
+
+1. Download `rgb_key.exe` from the [GitHub Releases (`v1.0.0`)](https://github.com/lghtnglly/aspire7-pro-rgb/releases/tag/v1.0.0) page.
+2. Place `rgb_key.exe` in any folder (its settings file `rgb_key.ini` is stored next to it).
+3. Run `rgb_key.exe` normally (no administrator prompt required).
+   - Use **`X`** to minimize to the system tray.
+   - Use **`Exit`** (button or tray menu) to turn the backlight off cleanly and quit completely.
+
+---
+
+## Build from Source
+
+Requires **x64 MinGW-w64 GCC** (e.g. bundled with Code::Blocks at `C:\Program Files\CodeBlocks\MinGW\bin\`):
+
+```powershell
+$env:PATH = 'C:\Program Files\CodeBlocks\MinGW\bin;' + $env:PATH
+
+# 1. Compile the embedded icon and version info
+windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
+  rgb_key.rc -O coff -o rgb_key.res
+
+# 2. Compile and link rgb_key.exe
+gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
+  rgb_key.c rgb_key.res -o rgb_key.exe `
+  -lole32 -lcomdlg32 -lcomctl32 -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lm
+```
+
+*(Note: Do not use a legacy 32-bit `mingw32` GCC, as `InsydeDCHU.dll` is x64.)*
+
+---
+
+## Files
+
+| File | Description |
+| --- | --- |
+| `rgb_key.c` | Main Win32 C application (modes, WASAPI loopback, ambient capture, UI, tray) |
+| `rgb_key.rc` | Resource script for embedded `assets/app.ico` and version info |
+| `assets/logo.png` | 512×512 RGBA project logo |
+| `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
+| `test_rgb.c` | Minimal Stage 1 console verification script (breathe + EC latency test) |
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 lghtnglly
