@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.1
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.2
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,10 +61,10 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.7.1"
+#define APP_VERSION         L"1.7.2"
 #define APP_VER_MAJOR       1
 #define APP_VER_MINOR       7
-#define APP_VER_PATCH       1
+#define APP_VER_PATCH       2
 
 #define IDI_APPICON         101
 #define IDR_FONT_REGULAR    203
@@ -84,7 +84,7 @@
 #define UPD_CHANGELOG_PATH  L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define UPD_API_HOST        L"api.github.com"
 #define UPD_API_PATH        L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.7.1"
+#define UPD_UA              L"Aspire7ProRGB/1.7.2"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -586,11 +586,12 @@ typedef struct {
     unsigned char base_r, base_g, base_b;
     int breathe_ds;     /* 40..150 -> 4.0..15.0 s */
     int rainbow_s;      /* 15..60  -> 15..60 s    */
-    int rainbow_bright; /* 20..100 -> 20..100%    */
+    int rainbow_bright; /* 5..100  -> 5..100%     */
     int music_sens;     /* 10..100 -> 10..100%    */
     int ambient_smooth; /* 10..100 -> 10..100%    */
-    int static_bright;  /* 20..100 -> 20..100%    */
-    int master_bright;  /* 20..100 -> global shortcut scale */
+    int ambient_bright; /* 5..100  -> 5..100%     */
+    int static_bright;  /* 5..100  -> 5..100%     */
+    int master_bright;  /* 5..100  -> global shortcut scale */
     int lang;           /* 0=English, 1=Bahasa Indonesia */
     int idle_mode;      /* 0=disabled, 1=dim, 2=off */
     int idle_sec;       /* 1..300 s */
@@ -665,10 +666,46 @@ static int cur_win_h(void) {
     if (g_app.tab == TAB_CONTROL) {
         int h = WIN_H_CONTROL;
         if (g_app.picker_open) h += PICKER_EXTRA_H;
-        if (g_app.mode == MODE_RAINBOW) h += RAINBOW_EXTRA_H;
+        if (g_app.mode == MODE_RAINBOW || g_app.mode == MODE_AMBIENT) h += RAINBOW_EXTRA_H;
         return h;
     }
     return WIN_H_BASE;
+}
+
+/* Perceptual gamma 2.2 brightness curve with 1/127 hardware floor when active. */
+static double brightness_gain(int pct) {
+    return pow((double)clamp_int(pct, 5, 100) / 100.0, 2.2);
+}
+
+static void scale_rgb_perceptual(unsigned char sr, unsigned char sg, unsigned char sb,
+                                 int pct, double extra_fade,
+                                 unsigned char *or_, unsigned char *og_, unsigned char *ob_) {
+    double g = brightness_gain(pct) * extra_fade;
+    int r = (int)lround((double)sr * g);
+    int gg = (int)lround((double)sg * g);
+    int b = (int)lround((double)sb * g);
+    if (extra_fade > 0.05 && (sr > 0 || sg > 0 || sb > 0)) {
+        int mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b);
+        if (mx < 2) {
+            if (sr >= sg && sr >= sb) r = 2;
+            else if (sg >= sr && sg >= sb) gg = 2;
+            else b = 2;
+        }
+    }
+    *or_ = (unsigned char)clamp_int(r, 0, 255);
+    *og_ = (unsigned char)clamp_int(gg, 0, 255);
+    *ob_ = (unsigned char)clamp_int(b, 0, 255);
+}
+
+static int step_brightness_pct(int cur, int dir) {
+    static const int kSteps[] = { 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100 };
+    int count = (int)(sizeof(kSteps) / sizeof(kSteps[0]));
+    int i, best = 0, best_diff = abs(kSteps[0] - cur);
+    for (i = 1; i < count; i++) {
+        int d = abs(kSteps[i] - cur);
+        if (d < best_diff) { best_diff = d; best = i; }
+    }
+    return kSteps[clamp_int(best + dir, 0, count - 1)];
 }
 
 static void resize_window_to_state(void) {
@@ -1851,11 +1888,12 @@ static void load_settings(void) {
     g_app.base_b         = (unsigned char)clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"b", GetBValue(g_app.slots[g_app.active_slot]), g_app.ini_path), 0, 255);
     g_app.breathe_ds     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"breathe_ds", 70, g_app.ini_path), 40, 150);
     g_app.rainbow_s      = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_s", 30, g_app.ini_path), 15, 60);
-    g_app.rainbow_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_bright", 100, g_app.ini_path), 20, 100);
+    g_app.rainbow_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"rainbow_bright", 100, g_app.ini_path), 5, 100);
     g_app.music_sens     = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"music_sens", 60, g_app.ini_path), 10, 100);
     g_app.ambient_smooth = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_smooth", 60, g_app.ini_path), 10, 100);
-    g_app.static_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"static_bright", 100, g_app.ini_path), 20, 100);
-    g_app.master_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"master_bright", 100, g_app.ini_path), 20, 100);
+    g_app.ambient_bright = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"ambient_bright", 100, g_app.ini_path), 5, 100);
+    g_app.static_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"static_bright", 100, g_app.ini_path), 5, 100);
+    g_app.master_bright  = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"master_bright", 100, g_app.ini_path), 5, 100);
     g_app.lang           = clamp_int((int)GetPrivateProfileIntW(L"rgb_key", L"lang", LANG_EN, g_app.ini_path), 0, 1);
     g_app.last_active_mode = (g_app.mode != MODE_OFF) ? g_app.mode : MODE_BREATHE;
     g_app.recording_hk   = -1;
@@ -1898,6 +1936,7 @@ static void save_settings(void) {
     write_ini_int(L"rainbow_bright", g_app.rainbow_bright);
     write_ini_int(L"music_sens", g_app.music_sens);
     write_ini_int(L"ambient_smooth", g_app.ambient_smooth);
+    write_ini_int(L"ambient_bright", g_app.ambient_bright);
     write_ini_int(L"static_bright", g_app.static_bright);
     write_ini_int(L"master_bright", g_app.master_bright);
     write_ini_int(L"lang", g_app.lang);
@@ -2111,10 +2150,10 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
         ec_gate_on();
         QueryPerformanceCounter(&g_app.anim_start);
         if (g_app.mode == MODE_STATIC) {
-            double sc = (double)g_app.static_bright / 100.0;
-            ec_send_rgb((unsigned char)lround(sc * (double)g_app.base_r),
-                        (unsigned char)lround(sc * (double)g_app.base_g),
-                        (unsigned char)lround(sc * (double)g_app.base_b), 1);
+            unsigned char sr, sg, sb;
+            scale_rgb_perceptual(g_app.base_r, g_app.base_g, g_app.base_b,
+                                 g_app.static_bright, 1.0, &sr, &sg, &sb);
+            ec_send_rgb(sr, sg, sb, 1);
             g_app.status_text = g_app.ec.fn_set ? tr(STR_ST_STATIC) : tr(STR_ST_KB_UNAVAIL);
         } else if (g_app.mode == MODE_BREATHE) {
             ec_send_rgb(0, 0, 0, 1);
@@ -2178,16 +2217,19 @@ static void toggle_off_mode(void) {
 
 static void on_frame_tick(void);
 
-static void adjust_brightness(int delta) {
+static void adjust_brightness(int dir) {
     int changed = 0;
     if (g_app.mode == MODE_STATIC) {
-        int v = clamp_int(g_app.static_bright + delta, 20, 100);
+        int v = step_brightness_pct(g_app.static_bright, dir);
         if (v != g_app.static_bright) { g_app.static_bright = v; changed = 1; }
     } else if (g_app.mode == MODE_RAINBOW) {
-        int v = clamp_int(g_app.rainbow_bright + delta, 20, 100);
+        int v = step_brightness_pct(g_app.rainbow_bright, dir);
         if (v != g_app.rainbow_bright) { g_app.rainbow_bright = v; changed = 1; }
+    } else if (g_app.mode == MODE_AMBIENT) {
+        int v = step_brightness_pct(g_app.ambient_bright, dir);
+        if (v != g_app.ambient_bright) { g_app.ambient_bright = v; changed = 1; }
     } else {
-        int v = clamp_int(g_app.master_bright + delta, 20, 100);
+        int v = step_brightness_pct(g_app.master_bright, dir);
         if (v != g_app.master_bright) { g_app.master_bright = v; changed = 1; }
     }
     if (changed) {
@@ -2265,10 +2307,8 @@ static void on_frame_tick(void) {
     }
 
     if (g_app.mode == MODE_STATIC) {
-        double scale = ((double)g_app.static_bright / 100.0) * (double)g_app.idle_fade;
-        r = (unsigned char)lround(scale * (double)g_app.base_r);
-        g = (unsigned char)lround(scale * (double)g_app.base_g);
-        b = (unsigned char)lround(scale * (double)g_app.base_b);
+        scale_rgb_perceptual(g_app.base_r, g_app.base_g, g_app.base_b,
+                             g_app.static_bright, (double)g_app.idle_fade, &r, &g, &b);
         if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
             g_app.status_text = tr(STR_ST_STATIC);
     } else if (g_app.mode == MODE_BREATHE) {
@@ -2278,38 +2318,36 @@ static void on_frame_tick(void) {
         dur_ms = (double)g_app.breathe_ds * 100.0;
         phase = fmod(elapsed_ms, dur_ms) / dur_ms;
         wave = 0.5 * (1.0 - cos(phase * 2.0 * M_PI));
-        level = pow(wave, 2.2) * (double)g_app.idle_fade * ((double)g_app.master_bright / 100.0);
-        r = (unsigned char)lround(level * (double)g_app.base_r);
-        g = (unsigned char)lround(level * (double)g_app.base_g);
-        b = (unsigned char)lround(level * (double)g_app.base_b);
+        level = pow(wave, 2.2) * (double)g_app.idle_fade;
+        scale_rgb_perceptual(g_app.base_r, g_app.base_g, g_app.base_b,
+                             g_app.master_bright, level, &r, &g, &b);
         if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
             g_app.status_text = tr(STR_ST_BREATHE);
     } else if (g_app.mode == MODE_RAINBOW) {
-        double elapsed_ms, dur_ms, rb_scale;
+        double elapsed_ms, dur_ms;
         float hue, rf, gf, bf;
+        unsigned char raw_r, raw_g, raw_b;
         elapsed_ms = (double)(now_qpc.QuadPart - g_app.anim_start.QuadPart) * 1000.0
                      / (double)g_app.qpc_freq.QuadPart;
         dur_ms = (double)g_app.rainbow_s * 1000.0;
         hue = (float)(fmod(elapsed_ms, dur_ms) / dur_ms * 360.0);
         hsv_to_rgb_f(hue, 1.0f, 1.0f, &rf, &gf, &bf);
-        rb_scale = ((double)g_app.rainbow_bright / 100.0) * (double)g_app.idle_fade;
-        r = (unsigned char)lround(pow((double)rf, 2.2) * 255.0 * rb_scale);
-        g = (unsigned char)lround(pow((double)gf, 2.2) * 255.0 * rb_scale);
-        b = (unsigned char)lround(pow((double)bf, 2.2) * 255.0 * rb_scale);
+        raw_r = (unsigned char)lround(pow((double)rf, 2.2) * 255.0);
+        raw_g = (unsigned char)lround(pow((double)gf, 2.2) * 255.0);
+        raw_b = (unsigned char)lround(pow((double)bf, 2.2) * 255.0);
+        scale_rgb_perceptual(raw_r, raw_g, raw_b,
+                             g_app.rainbow_bright, (double)g_app.idle_fade, &r, &g, &b);
         if (g_app.idle_state == IDLE_STATE_ACTIVE && g_app.idle_fade >= 0.999f && g_app.ec.fn_set)
             g_app.status_text = tr(STR_ST_RAINBOW);
     } else if (g_app.mode == MODE_AMBIENT) {
-        double msc = (double)g_app.master_bright / 100.0;
-        ambient_sample(&r, &g, &b);
-        r = (unsigned char)lround((double)r * msc);
-        g = (unsigned char)lround((double)g * msc);
-        b = (unsigned char)lround((double)b * msc);
+        unsigned char ar, ag, ab;
+        ambient_sample(&ar, &ag, &ab);
+        scale_rgb_perceptual(ar, ag, ab, g_app.ambient_bright, 1.0, &r, &g, &b);
         if (g_app.ec.fn_set) g_app.status_text = tr(STR_ST_AMBIENT);
     } else if (g_app.mode == MODE_MUSIC) {
-        double level = (double)audio_poll_level() * ((double)g_app.master_bright / 100.0);
-        r = (unsigned char)lround(level * (double)g_app.base_r);
-        g = (unsigned char)lround(level * (double)g_app.base_g);
-        b = (unsigned char)lround(level * (double)g_app.base_b);
+        double level = (double)audio_poll_level();
+        scale_rgb_perceptual(g_app.base_r, g_app.base_g, g_app.base_b,
+                             g_app.master_bright, level, &r, &g, &b);
     }
 
     ec_send_rgb(r, g, b, 0);
@@ -2396,7 +2434,7 @@ static void compute_layout(void) {
 
         if (g_app.mode != MODE_OFF) {
             SetRect(&g_app.rc_ctrl[HIT_SLIDER_CTX], cx, S(317) + extra, cx + cw, S(341) + extra);
-            if (g_app.mode == MODE_RAINBOW) {
+            if (g_app.mode == MODE_RAINBOW || g_app.mode == MODE_AMBIENT) {
                 SetRect(&g_app.rc_ctrl[HIT_SLIDER_RAINBOW_BRIGHT],
                         cx, S(359) + extra, cx + cw, S(383) + extra);
             }
@@ -2736,7 +2774,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
 
     /* Card 3: Contextual slider(s) */
     {
-        int rb_extra = (g_app.mode == MODE_RAINBOW) ? S(RAINBOW_EXTRA_H) : 0;
+        int rb_extra = (g_app.mode == MODE_RAINBOW || g_app.mode == MODE_AMBIENT) ? S(RAINBOW_EXTRA_H) : 0;
         SetRect(&card, pad, S(288) + extra, pad + inner_w, S(352) + extra + rb_extra);
         draw_round_box(hdc, &card, rad, COL_CARD, COL_BORDER);
     }
@@ -2751,7 +2789,7 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         int sval = 0, smin = 0, smax = 100;
         if (g_app.mode == MODE_STATIC) {
             slabel = tr(STR_SLIDER_BRIGHT);
-            sval = g_app.static_bright; smin = 20; smax = 100;
+            sval = g_app.static_bright; smin = 5; smax = 100;
             swprintf(buf, 64, L"%d%%", sval);
         } else if (g_app.mode == MODE_BREATHE) {
             slabel = tr(STR_SLIDER_BREATHE);
@@ -2780,17 +2818,18 @@ static void paint_control_tab(HDC hdc, int pad, int inner_w, COLORREF accent) {
         draw_slider(hdc, &g_app.rc_ctrl[HIT_SLIDER_CTX], sval, smin, smax, accent,
                     g_app.hover_id == HIT_SLIDER_CTX, g_app.drag_id == HIT_SLIDER_CTX, 1);
 
-        if (g_app.mode == MODE_RAINBOW) {
+        if (g_app.mode == MODE_RAINBOW || g_app.mode == MODE_AMBIENT) {
+            int bpct = (g_app.mode == MODE_RAINBOW) ? g_app.rainbow_bright : g_app.ambient_bright;
             SelectObject(hdc, g_app.font_label);
             SetTextColor(hdc, COL_SECONDARY);
             SetRect(&rc, cx, S(338) + extra, cx + cw, S(356) + extra);
             DrawTextW(hdc, tr(STR_SLIDER_BRIGHT), -1, &rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
             SelectObject(hdc, g_app.font_small);
             SetTextColor(hdc, COL_TEXT);
-            swprintf(buf, 64, L"%d%%", g_app.rainbow_bright);
+            swprintf(buf, 64, L"%d%%", bpct);
             DrawTextW(hdc, buf, -1, &rc, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
             draw_slider(hdc, &g_app.rc_ctrl[HIT_SLIDER_RAINBOW_BRIGHT],
-                        g_app.rainbow_bright, 20, 100, accent,
+                        bpct, 5, 100, accent,
                         g_app.hover_id == HIT_SLIDER_RAINBOW_BRIGHT,
                         g_app.drag_id == HIT_SLIDER_RAINBOW_BRIGHT, 1);
         }
@@ -3150,7 +3189,7 @@ static void update_slider_from_x(int id, int x) {
 
     if (id == HIT_SLIDER_CTX) {
         if (g_app.mode == MODE_STATIC) {
-            int v = clamp_int(20 + MulDiv(clamped - left, 100 - 20, right - left), 20, 100);
+            int v = clamp_int(5 + MulDiv(clamped - left, 100 - 5, right - left), 5, 100);
             if (v != g_app.static_bright) { g_app.static_bright = v; g_app.settings_dirty = 1; }
         } else if (g_app.mode == MODE_BREATHE) {
             int v = clamp_int(40 + MulDiv(clamped - left, 150 - 40, right - left), 40, 150);
@@ -3167,8 +3206,12 @@ static void update_slider_from_x(int id, int x) {
         }
         InvalidateRect(g_app.hwnd, NULL, FALSE);
     } else if (id == HIT_SLIDER_RAINBOW_BRIGHT) {
-        int v = clamp_int(20 + MulDiv(clamped - left, 100 - 20, right - left), 20, 100);
-        if (v != g_app.rainbow_bright) { g_app.rainbow_bright = v; g_app.settings_dirty = 1; }
+        int v = clamp_int(5 + MulDiv(clamped - left, 100 - 5, right - left), 5, 100);
+        if (g_app.mode == MODE_AMBIENT) {
+            if (v != g_app.ambient_bright) { g_app.ambient_bright = v; g_app.settings_dirty = 1; }
+        } else {
+            if (v != g_app.rainbow_bright) { g_app.rainbow_bright = v; g_app.settings_dirty = 1; }
+        }
         InvalidateRect(g_app.hwnd, NULL, FALSE);
     } else if (id == HIT_SLIDER_IDLE) {
         int idx = clamp_int(MulDiv(clamped - left, IDLE_STOP_COUNT - 1, right - left),
@@ -3323,6 +3366,7 @@ static int osd_active_brightness(void) {
     if (g_app.mode == MODE_OFF || g_app.idle_state == IDLE_STATE_OFF) return 0;
     if (g_app.mode == MODE_STATIC)  return g_app.static_bright;
     if (g_app.mode == MODE_RAINBOW) return g_app.rainbow_bright;
+    if (g_app.mode == MODE_AMBIENT) return g_app.ambient_bright;
     return g_app.master_bright;
 }
 
@@ -3746,7 +3790,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (hit == HIT_SLIDER_CTX) {
             int changed = 0;
             if (g_app.mode == MODE_STATIC) {
-                int v = clamp_int(g_app.static_bright + d * 5, 20, 100);
+                int v = step_brightness_pct(g_app.static_bright, d);
                 if (v != g_app.static_bright) { g_app.static_bright = v; changed = 1; }
             } else if (g_app.mode == MODE_BREATHE) {
                 int v = clamp_int(g_app.breathe_ds + d * 5, 40, 150);
@@ -3763,12 +3807,22 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (changed) { g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); }
         } else if (hit == HIT_SLIDER_RAINBOW_BRIGHT) {
-            int v = clamp_int(g_app.rainbow_bright + d * 5, 20, 100);
-            if (v != g_app.rainbow_bright) {
-                g_app.rainbow_bright = v;
-                g_app.settings_dirty = 1;
-                save_settings();
-                InvalidateRect(hwnd, NULL, FALSE);
+            if (g_app.mode == MODE_AMBIENT) {
+                int v = step_brightness_pct(g_app.ambient_bright, d);
+                if (v != g_app.ambient_bright) {
+                    g_app.ambient_bright = v;
+                    g_app.settings_dirty = 1;
+                    save_settings();
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            } else {
+                int v = step_brightness_pct(g_app.rainbow_bright, d);
+                if (v != g_app.rainbow_bright) {
+                    g_app.rainbow_bright = v;
+                    g_app.settings_dirty = 1;
+                    save_settings();
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
             }
         } else if (hit == HIT_SLIDER_IDLE) {
             int idx = clamp_int(idle_stop_index(g_app.idle_sec) + d, 0, IDLE_STOP_COUNT - 1);
@@ -3824,8 +3878,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_HOTKEY:
         switch ((int)wp - HK_BASE_ID) {
-        case HK_BRIGHT_UP:   adjust_brightness( 10); osd_show(); break;
-        case HK_BRIGHT_DOWN: adjust_brightness(-10); osd_show(); break;
+        case HK_BRIGHT_UP:   adjust_brightness( 1); osd_show(); break;
+        case HK_BRIGHT_DOWN: adjust_brightness(-1); osd_show(); break;
         case HK_COLOR_NEXT:  cycle_color_slot_dir( 1); osd_show(); break;
         case HK_COLOR_PREV:  cycle_color_slot_dir(-1); osd_show(); break;
         case HK_MODE_NEXT:   cycle_mode_dir( 1); osd_show(); break;

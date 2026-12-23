@@ -2,6 +2,15 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.7.2] - 2026-12-23
+
+### Added
+- **`Brightness` slider (`5–100%`) for `Screen Ambient`**, paired cleanly with `Smoothing` (`10–100%`) and integrated with global Brightness `+/-` shortcuts and OSD percentage readout.
+
+### Changed
+- **True perceptual brightness (`5–100%`, gamma 2.2)**: lowered minimum brightness from `20%` to `5%` across all sliders and shortcuts with a gamma `2.2` curve and minimum visible hardware floor (`1/127`), so `50%` feels truly half-bright, `20%` is genuinely dim, and `5%` reaches the dimmest hardware step without turning off.
+- Updated `Aspire7ProRGB_Setup_v1.7.2.exe` to bundle `v1.7.2`.
+
 ## [v1.7.1] - 2026-12-23
 
 ### Fixed
