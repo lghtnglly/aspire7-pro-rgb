@@ -1,5 +1,5 @@
 /*
- * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.0
+ * Acer Aspire 7 Pro (A715-59G / Kelilu_RTH) - Lightweight RGB Keyboard Controller v1.7.1
  *
  * Pure C + native Win32 API (-mwindows, single exe, zero external frameworks).
  *
@@ -61,10 +61,10 @@
 #define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
-#define APP_VERSION         L"1.7.0"
+#define APP_VERSION         L"1.7.1"
 #define APP_VER_MAJOR       1
 #define APP_VER_MINOR       7
-#define APP_VER_PATCH       0
+#define APP_VER_PATCH       1
 
 #define IDI_APPICON         101
 #define IDR_FONT_REGULAR    203
@@ -78,9 +78,13 @@
 #define RUN_VAL_NAME        L"Aspire7ProRGB"
 #define DCHU_DLL_PATH       L"C:\\Program Files (x86)\\ControlCenter\\InsydeDCHU.dll"
 
-#define UPD_HOST            L"api.github.com"
-#define UPD_PATH            L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define UPD_UA              L"Aspire7ProRGB/1.7.0"
+#define UPD_HOST            L"github.com"
+#define UPD_LATEST_PATH     L"/lghtnglly/aspire7-pro-rgb/releases/latest"
+#define UPD_RAW_HOST        L"raw.githubusercontent.com"
+#define UPD_CHANGELOG_PATH  L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
+#define UPD_API_HOST        L"api.github.com"
+#define UPD_API_PATH        L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
+#define UPD_UA              L"Aspire7ProRGB/1.7.1"
 #define UPD_ALLOWED_PREFIX  "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 #define CMD_GET_KB_INFO     13
@@ -265,6 +269,7 @@ enum {
     STR_CHECKING,
     STR_UP_TO_DATE,
     STR_OFFLINE,
+    STR_RATE_LIMITED,
     STR_DL_START,
     STR_DL_FAIL,
     STR_UPD_AVAIL_FMT,
@@ -354,6 +359,7 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Checking...",                                 L"Memeriksa..." },
     { L"Up to date",                                  L"Versi terbaru" },
     { L"Offline",                                     L"Luring" },
+    { L"Rate limited",                                L"Batas permintaan" },
     { L"Downloading update...",                       L"Mengunduh pembaruan..." },
     { L"Download failed",                             L"Unduhan gagal" },
     { L"Update available (%ls)",                      L"Pembaruan tersedia (%ls)" },
@@ -1299,23 +1305,6 @@ static int json_extract_str(const char *json, const char *key, char *out, size_t
     return 1;
 }
 
-static int json_extract_exe_url(const char *json, char *out, size_t cap) {
-    const char *p = json;
-    while ((p = strstr(p, "\"browser_download_url\"")) != NULL) {
-        char url[512];
-        if (json_extract_str(p, "browser_download_url", url, sizeof(url))) {
-            size_t len = strlen(url);
-            if (strncmp(url, UPD_ALLOWED_PREFIX, strlen(UPD_ALLOWED_PREFIX)) == 0 &&
-                len > 11 && _stricmp(url + len - 11, "rgb_key.exe") == 0) {
-                snprintf(out, cap, "%s", url);
-                return 1;
-            }
-        }
-        p += 22;
-    }
-    return 0;
-}
-
 static int is_redundant_heading(const char *line) {
     char low[64];
     size_t i = 0;
@@ -1398,66 +1387,179 @@ static void sanitize_release_notes(const char *src, char *dst, size_t cap) {
     dst[j] = '\0';
 }
 
-static DWORD WINAPI update_check_thread(LPVOID param) {
-    HINTERNET ses = NULL, con = NULL, req = NULL;
+static HINTERNET open_winhttp_session(DWORD timeout_ms) {
+    HINTERNET ses = WinHttpOpen(UPD_UA, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) {
+        ses = WinHttpOpen(UPD_UA, WINHTTP_ACCESS_TYPE_NO_PROXY,
+                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (!ses) return NULL;
+    {
+        DWORD protos = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+#ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+        protos |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+#endif
+        WinHttpSetOption(ses, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof(protos));
+    }
+    WinHttpSetTimeouts(ses, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
+    return ses;
+}
+
+static char *winhttp_get_body(HINTERNET ses, const WCHAR *host, const WCHAR *path,
+                              const WCHAR *hdr, size_t max_bytes, DWORD *out_status) {
+    HINTERNET con = NULL, req = NULL;
     char *body = NULL;
-    size_t body_len = 0, body_cap = 65536;
-    DWORD status_code = 0, sc_sz = sizeof(status_code);
-    DWORD timeout = 6000;
-    int manual = (int)(INT_PTR)param;
-    int ok = 0;
+    size_t len = 0;
+    DWORD sc = 0, sc_sz = sizeof(sc);
 
-    g_app.upd.manual_check = manual;
-    ses = WinHttpOpen(UPD_UA, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!ses) goto done;
-    WinHttpSetTimeouts(ses, timeout, timeout, timeout, timeout);
-
-    con = WinHttpConnect(ses, UPD_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (out_status) *out_status = 0;
+    con = WinHttpConnect(ses, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!con) goto done;
-
-    req = WinHttpOpenRequest(con, L"GET", UPD_PATH, NULL,
-                             WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                             WINHTTP_FLAG_SECURE);
+    req = WinHttpOpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER,
+                             WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!req) goto done;
-
-    if (!WinHttpSendRequest(req, L"Accept: application/vnd.github+json\r\n",
-                            (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
+    if (!WinHttpSendRequest(req, hdr ? hdr : WINHTTP_NO_ADDITIONAL_HEADERS,
+                            hdr ? (DWORD)-1 : 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
     if (!WinHttpReceiveResponse(req, NULL)) goto done;
     if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             NULL, &status_code, &sc_sz, NULL) || status_code != 200) goto done;
+                             NULL, &sc, &sc_sz, NULL)) goto done;
+    if (out_status) *out_status = sc;
+    if (sc != 200) goto done;
 
-    body = (char *)malloc(body_cap);
+    body = (char *)malloc(max_bytes);
     if (!body) goto done;
-
     for (;;) {
-        DWORD avail = 0, got = 0;
-        if (!WinHttpQueryDataAvailable(req, &avail)) break;
-        if (avail == 0) { ok = 1; break; }
-        if (body_len + avail + 1 > body_cap) {
-            avail = (DWORD)(body_cap - body_len - 1);
-            if (avail == 0) { ok = 1; break; }
+        DWORD av = 0, gt = 0;
+        if (!WinHttpQueryDataAvailable(req, &av) || av == 0) break;
+        if (len + av + 1 > max_bytes) {
+            av = (DWORD)(max_bytes - len - 1);
+            if (av == 0) break;
         }
-        if (!WinHttpReadData(req, body + body_len, avail, &got) || got == 0) {
-            ok = 1;
-            break;
-        }
-        body_len += got;
+        if (!WinHttpReadData(req, body + len, av, &gt) || gt == 0) break;
+        len += gt;
     }
-    body[body_len] = '\0';
+    body[len] = '\0';
+
+done:
+    if (req) WinHttpCloseHandle(req);
+    if (con) WinHttpCloseHandle(con);
+    return body;
+}
+
+static int extract_changelog_for_tag(const char *md, const char *tag, char *out, size_t cap) {
+    char needle[80];
+    const char *p, *end;
+    size_t n;
+    if (!md || !tag || !out || cap == 0) return 0;
+    snprintf(needle, sizeof(needle), "## %s", tag);
+    p = strstr(md, needle);
+    if (!p && (*tag == 'v' || *tag == 'V')) {
+        snprintf(needle, sizeof(needle), "## %s", tag + 1);
+        p = strstr(md, needle);
+    }
+    if (!p) return 0;
+    p = strchr(p, '\n');
+    if (!p) return 0;
+    p++;
+    end = strstr(p, "\n## ");
+    n = end ? (size_t)(end - p) : strlen(p);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, p, n);
+    out[n] = '\0';
+    return (n > 0);
+}
+
+static DWORD WINAPI update_check_thread(LPVOID param) {
+    HINTERNET ses = NULL, con = NULL, req = NULL;
+    DWORD sc = 0, sc_sz = sizeof(sc), opt;
+    WCHAR loc[512] = {0};
+    DWORD loc_sz = sizeof(loc);
+    char tag[64] = {0};
+    int manual = (int)(INT_PTR)param;
+    int ok = 0, rate_limited = 0;
+
+    g_app.upd.manual_check = manual;
+    ses = open_winhttp_session(8000);
+    if (!ses) goto done;
+
+    /* Primary check: github.com/releases/latest 302 Location (zero API rate limit). */
+    con = WinHttpConnect(ses, UPD_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (con) {
+        req = WinHttpOpenRequest(con, L"HEAD", UPD_LATEST_PATH, NULL,
+                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                 WINHTTP_FLAG_SECURE);
+        if (req) {
+            opt = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &opt, sizeof(opt));
+            if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                   WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(req, NULL) &&
+                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                    NULL, &sc, &sc_sz, NULL)) {
+                if ((sc == 301 || sc == 302 || sc == 303 || sc == 307 || sc == 308) &&
+                    WinHttpQueryHeaders(req, WINHTTP_QUERY_LOCATION,
+                                        WINHTTP_HEADER_NAME_BY_INDEX, loc, &loc_sz,
+                                        WINHTTP_NO_HEADER_INDEX)) {
+                    const WCHAR *tp = wcsstr(loc, L"/tag/");
+                    if (tp) {
+                        tp += 5;
+                        WideCharToMultiByte(CP_UTF8, 0, tp, -1, tag, (int)sizeof(tag) - 1, NULL, NULL);
+                        tag[strcspn(tag, "/?# \r\n")] = '\0';
+                        ok = (tag[0] != '\0');
+                    }
+                } else if (sc == 403 || sc == 429) {
+                    rate_limited = 1;
+                }
+            }
+            WinHttpCloseHandle(req);
+            req = NULL;
+        }
+        WinHttpCloseHandle(con);
+        con = NULL;
+    }
+
+    /* Fallback: GitHub REST API (in case web redirect format ever changes). */
+    if (!ok) {
+        DWORD api_sc = 0;
+        char *body = winhttp_get_body(ses, UPD_API_HOST, UPD_API_PATH,
+                                      L"Accept: application/vnd.github+json\r\n",
+                                      131072, &api_sc);
+        if (api_sc == 403 || api_sc == 429) rate_limited = 1;
+        if (body) {
+            ok = json_extract_str(body, "tag_name", tag, sizeof(tag));
+            free(body);
+        }
+    }
 
     if (ok) {
-        char tag[64] = {0}, notes_u8[1024] = {0}, url[512] = {0};
         int mj = 0, mn = 0, pt = 0;
-        if (json_extract_str(body, "tag_name", tag, sizeof(tag)) &&
-            parse_semver(tag, &mj, &mn, &pt)) {
+        if (parse_semver(tag, &mj, &mn, &pt)) {
             int newer = (mj > APP_VER_MAJOR) ||
                         (mj == APP_VER_MAJOR && mn > APP_VER_MINOR) ||
                         (mj == APP_VER_MAJOR && mn == APP_VER_MINOR && pt > APP_VER_PATCH);
-            if (newer && json_extract_exe_url(body, url, sizeof(url))) {
-                char clean_notes[1024] = {0};
-                json_extract_str(body, "body", notes_u8, sizeof(notes_u8));
-                sanitize_release_notes(notes_u8, clean_notes, sizeof(clean_notes));
+            if (newer) {
+                char url[512] = {0}, raw_notes[1024] = {0}, clean_notes[1024] = {0};
+                char *md = NULL, *api = NULL;
+                DWORD dummy_sc = 0;
+
+                snprintf(url, sizeof(url), "%s%s/rgb_key.exe", UPD_ALLOWED_PREFIX, tag);
+                /* Fetch clean release notes from raw CHANGELOG.md (no API rate limit). */
+                md = winhttp_get_body(ses, UPD_RAW_HOST, UPD_CHANGELOG_PATH, NULL, 65536, &dummy_sc);
+                if (md) {
+                    extract_changelog_for_tag(md, tag, raw_notes, sizeof(raw_notes));
+                    free(md);
+                }
+                if (raw_notes[0] == '\0') {
+                    api = winhttp_get_body(ses, UPD_API_HOST, UPD_API_PATH,
+                                           L"Accept: application/vnd.github+json\r\n",
+                                           131072, &dummy_sc);
+                    if (api) {
+                        json_extract_str(api, "body", raw_notes, sizeof(raw_notes));
+                        free(api);
+                    }
+                }
+                sanitize_release_notes(raw_notes, clean_notes, sizeof(clean_notes));
                 g_app.upd.maj = mj; g_app.upd.min = mn; g_app.upd.pat = pt;
                 swprintf(g_app.upd.version, 32, L"v%d.%d.%d", mj, mn, pt);
                 MultiByteToWideChar(CP_UTF8, 0, clean_notes, -1, g_app.upd.notes, 511);
@@ -1477,9 +1579,8 @@ static DWORD WINAPI update_check_thread(LPVOID param) {
 done:
     if (!ok) {
         g_app.upd.status = UPD_ERROR;
-        wcsncpy(g_app.upd.status_msg, tr(STR_OFFLINE), 63);
+        wcsncpy(g_app.upd.status_msg, tr(rate_limited ? STR_RATE_LIMITED : STR_OFFLINE), 63);
     }
-    if (body) free(body);
     if (req) WinHttpCloseHandle(req);
     if (con) WinHttpCloseHandle(con);
     if (ses) WinHttpCloseHandle(ses);
@@ -1523,10 +1624,8 @@ static DWORD WINAPI update_download_thread(LPVOID param) {
     uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 384;
     if (!WinHttpCrackUrl(url_w, 0, 0, &uc)) goto done;
 
-    ses = WinHttpOpen(UPD_UA, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    ses = open_winhttp_session(timeout);
     if (!ses) goto done;
-    WinHttpSetTimeouts(ses, timeout, timeout, timeout, timeout);
 
     con = WinHttpConnect(ses, host, uc.nPort, 0);
     if (!con) goto done;

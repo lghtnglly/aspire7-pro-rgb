@@ -2,6 +2,13 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.7.1] - 2026-12-23
+
+### Fixed
+- **Update checker falsely showing "Offline"**: `api.github.com` returned HTTP 403 rate-limit errors on shared IP addresses, which the previous build reported as "Offline".
+- Switched primary update checks to a **rate-limit-free flow** (`HEAD github.com/.../releases/latest` 302 redirect tag detection + `raw.githubusercontent.com/.../CHANGELOG.md` release notes), with `api.github.com` as fallback, proxy/TLS 1.2+ hardening, and distinct `Rate limited` / `Batas permintaan` status messages.
+- Updated `Aspire7ProRGB_Setup_v1.7.1.exe` to bundle `v1.7.1`.
+
 ## [v1.7.0] - 2026-12-23
 
 ### Added
