@@ -2,6 +2,18 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v1.8.0] - 2026-12-25
+
+### Added
+- **`Music Sync` color mode (`Static` | `Dynamic`)**: choose between pulsing your selected base color (`Static`) or smooth beat-reactive color cycling (`Dynamic`) that drifts organically and nudges hue forward on bass peaks.
+- **Redesigned card UI with Dark / Light / System auto-theme**: clean `400px` wide card layout with embedded `app.ico`, `Poppins` typography, pill segmented controls, crisp toggle switches, dynamic live color-matched accents, scrollable `Settings` tab, and live Windows theme sync (`WM_SETTINGCHANGE`). OSD pill also follows the active theme.
+
+### Fixed
+- **Seamless zero-flash wake & mode-start transition**: waking from idle-off or leaving `Off` now zeroes `0xF0` before raising brightness (`0xF4=0xBF`) and smoothly eases in over `0.85 s` using a `smoothstep` curve across all active modes — eliminating the brief bright flash of the previous OEM color.
+
+### Changed
+- Aligned Setup Installer dark palette with `v1.8.0` theme tokens and updated `Aspire7ProRGB_Setup_v1.8.0.exe` to bundle `v1.8.0`.
+
 ## [v1.7.3] - 2026-12-23
 
 ### Fixed

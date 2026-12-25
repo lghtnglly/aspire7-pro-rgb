@@ -25,7 +25,7 @@
 ## Features
 
 - **Static**: Steady single color with calibrated brightness (`10–100%`), thermal care, and zero EC traffic once settled.
-- **Music Sync**: Native Windows **WASAPI Loopback** bass/beat reactive lighting (supports IEEE float 32-bit and 16-bit PCM fallback, ~160 Hz low-pass filter, adaptive peak tracking, and automatic reconnect on audio device changes). Captured only while Music Sync is active.
+- **Music Sync**: Native Windows **WASAPI Loopback** bass/beat reactive lighting with **`Static` | `Dynamic`** color modes (pulse your base color or flow organically with the beat). Supports IEEE float 32-bit and 16-bit PCM fallback, ~160 Hz low-pass filter, adaptive peak tracking, and automatic reconnect on audio device changes. Captured only while Music Sync is active.
 - **Slow Smooth Breathe**: Cosine wave with gamma 2.2 correction (`4.0–15.0 s` cycle), dimming R/G/B channels directly for smooth fades.
 - **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
 - **Screen Ambient Sync**: Lightweight dominant screen color sampling (~15 Hz via a single reusable 16×9 GDI DIB surface) with adjustable smoothing (`10–100%`), brightness (`10–100%`), and a white-screen brightness guard.
@@ -40,7 +40,7 @@
 - **On-Screen Display (OSD) Pill & `Poppins` Typography**: Embedded `Poppins` fonts (SIL OFL 1.1) with `Segoe UI` fallback, plus an optional lightweight bottom-center OSD pill triggered by global shortcuts showing mode, live color, and brightness before fading out after `1.5 s`.
 - **Interactive Hover States & Live Accent**: Subtle hover highlights and hand cursor across controls, with active borders and slider tracks matching the live keyboard color; paint buffers are released when minimized to tray for minimal RAM and CPU use.
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
-- **System Tray & Minimal Dark UI**: Compact tabbed interface (`Control` | `Settings`), DWM dark titlebar, and automatic `rgb_key.ini` persistence next to the executable.
+- **System Tray & Dark / Light / System Theme UI**: Redesigned `400px` card interface (`Control` | `Settings` tabs) with automatic Windows theme detection (`System` / `Dark` / `Light`), DWM dark/light titlebar sync, embedded `Poppins` typography, dynamic live accent strokes, and automatic `rgb_key.ini` persistence next to the executable.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -61,7 +61,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProRGB_Setup_v1.7.3.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Setup Installer (`Aspire7ProRGB_Setup_v1.8.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
@@ -90,7 +90,7 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
   installer.rc -O coff -o installer.res
 gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
-  installer.c installer.res -o Aspire7ProRGB_Setup_v1.7.3.exe `
+  installer.c installer.res -o Aspire7ProRGB_Setup_v1.8.0.exe `
   -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
 ```
 

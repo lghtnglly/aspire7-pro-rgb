@@ -28,7 +28,7 @@
 
 /* ---- Target app constants (matches rgb_key.c) ---- */
 #define APP_NAME           L"Aspire 7 Pro RGB"
-#define APP_VERSION        L"1.7.3"
+#define APP_VERSION        L"1.8.0"
 #define APP_PUBLISHER      L"lghtnglly"
 #define APP_WND_CLASS      L"AcerAspire7Pro_RGBKey_Wnd"
 #define APP_IDM_EXIT       106
@@ -49,14 +49,14 @@
 #define DWMWCP_ROUND 2
 #endif
 
-/* ---- Quiet graphite palette (matches rgb_key.c) ---- */
-#define COL_BG             RGB(0x14, 0x14, 0x16)
-#define COL_SURFACE        RGB(0x1C, 0x1C, 0x20)
-#define COL_HOVER          RGB(0x26, 0x26, 0x2C)
-#define COL_BORDER         RGB(0x2E, 0x2E, 0x36)
-#define COL_TEXT           RGB(0xF2, 0xF2, 0xF5)
-#define COL_TEXT_SEC       RGB(0x9E, 0x9E, 0xA8)
-#define COL_TEXT_MUTED     RGB(0x6E, 0x6E, 0x78)
+/* ---- Stitch Dark Mode palette (matches rgb_key.c v1.8.0) ---- */
+#define COL_BG             RGB(0x0E, 0x10, 0x15)
+#define COL_SURFACE        RGB(0x16, 0x19, 0x22)
+#define COL_HOVER          RGB(0x25, 0x2A, 0x38)
+#define COL_BORDER         RGB(0x23, 0x27, 0x34)
+#define COL_TEXT           RGB(0xF3, 0xF4, 0xF6)
+#define COL_TEXT_SEC       RGB(0x9C, 0xA3, 0xAF)
+#define COL_TEXT_MUTED     RGB(0x6B, 0x72, 0x80)
 #define COL_ACCENT         RGB(0x00, 0xC8, 0xFF)
 #define COL_ACCENT_DARK    RGB(0x00, 0x24, 0x2E)
 #define COL_ERR            RGB(0xFF, 0x55, 0x55)
@@ -490,8 +490,8 @@ static int perform_install(void) {
     set_startup_reg(g_st.optStartup, exePath);
     write_uninstall_reg(g_st.installDir, exePath, uninstPath, (exeSz + 1023) / 1024 + 128);
 
-    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro RGB v1.7.3 has been installed successfully.",
-                             L"Aspire 7 Pro RGB v1.7.3 telah berhasil dipasang."));
+    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro RGB v1.8.0 has been installed successfully.",
+                             L"Aspire 7 Pro RGB v1.8.0 telah berhasil dipasang."));
     return 1;
 }
 
@@ -657,7 +657,7 @@ static void paint_wizard(HWND hwnd, HDC hdcWin) {
     RECT tTitle = { pad + S(42), S(10), W - pad - S(64), S(30) };
     RECT tSub   = { pad + S(42), S(30), W - pad - S(64), S(46) };
     draw_text_rect(hdc, APP_NAME, &tTitle, g_st.fTitle, COL_TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    const wchar_t *subTxt = T(L"Setup Wizard · v1.7.3", L"Panduan Instalasi · v1.7.3");
+    const wchar_t *subTxt = T(L"Setup Wizard · v1.8.0", L"Panduan Instalasi · v1.8.0");
     draw_text_rect(hdc, subTxt, &tSub, g_st.fSmall, COL_TEXT_SEC, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     /* Step indicator */
