@@ -113,7 +113,7 @@ enum {
     STR_ST_LOW_BATT, STR_ST_ALERT,
 
     STR_DIMMER_TITLE, STR_DIMMER_LEVEL, STR_DIMMER_HINT,
-    STR_DIMMER_ON, STR_DIMMER_OFF, STR_DIMMER_BACKEND_GAMMA, STR_DIMMER_BACKEND_OVL,
+    STR_DIMMER_ON, STR_DIMMER_OFF, STR_DIMMER_BACKEND_GAMMA,
     STR_RR_TITLE, STR_TARGET_MON, STR_DEFAULT_60, STR_AC_ONLY_144,
     STR_ADD_APP, STR_WHITELIST_EMPTY, STR_RR_HINT, STR_RR_MANUAL,
 
@@ -186,8 +186,7 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Ctrl+Alt+[ / ] / \\  ·  Middle-click tray", L"Ctrl+Alt+[ / ] / \\  ·  Klik tengah ikon baki" },
     { L"On",                               L"Aktif" },
     { L"Off",                              L"Mati" },
-    { L"Hardware ramp",                    L"Kurva warna" },
-    { L"Screen filter",                    L"Filter layar" },
+    { L"Hardware ramp",                    L"Ramp perangkat keras" },
     { L"Smart Refresh Rate",               L"Refresh Rate Pintar" },
     { L"Target monitor",                   L"Monitor target" },
     { L"Default 60 Hz",                    L"Standar 60 Hz" },
@@ -837,7 +836,7 @@ static void load_settings(void) {
 
     /* New v2.0.0 [Display] & [Power] sections */
     g_app.cfg.dimmer_enabled   = read_ini_int(L"Display", L"dimmer_enabled", 0) ? 1 : 0;
-    g_app.cfg.dimmer_pct       = hub_clamp_int(read_ini_int(L"Display", L"dimmer_pct", 30), 0, 80);
+    g_app.cfg.dimmer_pct       = hub_clamp_int(read_ini_int(L"Display", L"dimmer_pct", 30), 0, 100);
     GetPrivateProfileStringW(L"Display", L"target_monitor", L"", g_app.cfg.target_monitor, 32, g_app.ini_path);
     g_app.cfg.default_60hz     = read_ini_int(L"Display", L"default_60hz", 1) ? 1 : 0;
     g_app.cfg.auto_144_ac_only = read_ini_int(L"Display", L"auto_144_ac_only", 1) ? 1 : 0;
@@ -1335,7 +1334,7 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
         sync_raw_input_registration();
         trim_memory();
     } else {
-        if (prev_mode == HUB_MODE_OFF) {
+        if (!ec_is_gate_armed() || prev_mode == HUB_MODE_OFF) {
             ec_gate_on_dark();
             g_app.wake_fade = 0.0f;
         }
@@ -2116,10 +2115,9 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
 
     SetRect(&rc, cx, oy + S(46), cx + cw, oy + S(64));
     gp_text(gr, hdc, tr(STR_DIMMER_LEVEL), &rc, g_app.f_small, th->muted, DT_LEFT, DT_VCENTER, FALSE);
-    swprintf(buf, 128, L"%d%%  ·  %ls", g_app.cfg.dimmer_pct,
-             display_dimmer_using_overlay() ? tr(STR_DIMMER_BACKEND_OVL) : tr(STR_DIMMER_BACKEND_GAMMA));
+    swprintf(buf, 128, L"%d%%  ·  %ls", g_app.cfg.dimmer_pct, tr(STR_DIMMER_BACKEND_GAMMA));
     gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
-    gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_DIMMER], g_app.cfg.dimmer_pct, 0, 80, ra,
+    gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_DIMMER], g_app.cfg.dimmer_pct, 0, 100, ra,
               g_app.hover_id == HIT_SLIDER_DIMMER, g_app.drag_id == HIT_SLIDER_DIMMER, g_app.cfg.dimmer_enabled, th);
     SetRect(&rc, cx, oy + S(92), cx + cw, oy + S(110));
     gp_text(gr, hdc, tr(STR_DIMMER_HINT), &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
@@ -2685,7 +2683,7 @@ static void update_slider_from_x(int id, int x) {
     const RECT *rc = &g_app.rc_ctrl[id];
     float t = hub_clamp_f((float)(x - rc->left) / (float)((rc->right - rc->left) > 1 ? (rc->right - rc->left) : 1), 0.0f, 1.0f);
     if (id == HIT_SLIDER_DIMMER) {
-        int pct = (int)lroundf(t * 80.0f);
+        int pct = (int)lroundf(t * 100.0f);
         if (pct != g_app.cfg.dimmer_pct) {
             g_app.cfg.dimmer_pct = pct;
             g_app.settings_dirty = 1;
@@ -3042,8 +3040,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_HOTKEY:
         switch ((int)wp) {
-        case HUB_HK_ID_DIM_DOWN: display_adjust_dimmer(5);  break; /* darker */
-        case HUB_HK_ID_DIM_UP:   display_adjust_dimmer(-5); break; /* brighter */
+        case HUB_HK_ID_DIM_DOWN: display_adjust_dimmer(10);  break; /* darker */
+        case HUB_HK_ID_DIM_UP:   display_adjust_dimmer(-10); break; /* brighter */
         case HUB_HK_ID_DIM_TOG:  display_set_dimmer_enabled(!g_app.cfg.dimmer_enabled); break;
         case HUB_HK_ID_HZ_TOG:   display_toggle_refresh_rate(); break;
         default:

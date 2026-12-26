@@ -40,7 +40,6 @@ static const GUID DP_IID_IPersistFile = {
 #define TIMER_DP_POWER_POLL 5002
 #define TIMER_DP_DEBOUNCE   5003
 
-#define DP_OVERLAY_CLASS    L"Aspire7ProHub_DimmerOverlay"
 #define DP_PICKER_CLASS     L"Aspire7ProHub_AppPicker"
 
 #define DP_MAX_PICKER_ITEMS 256
@@ -59,13 +58,10 @@ typedef struct DpState {
     ULONGLONG   ac_debounce_until;
     BOOL        manual_override;
 
-    /* Gamma dimmer */
+    /* Gamma dimmer (hardware ramp only) */
     BOOL        orig_gamma_valid;
     WCHAR       orig_gamma_dev[32];
     WORD        orig_gamma[3][256];
-    BOOL        using_overlay;
-    HWND        overlay_hwnd;
-    BOOL        overlay_class_reg;
 
     /* Power / battery state */
     BOOL        low_batt_off;
@@ -349,69 +345,7 @@ void display_set_target_monitor(const WCHAR *gdi_name) {
     display_request_refresh_eval();
 }
 
-/* ---------- Extra Dimmer (Gamma primary + Overlay fallback) ---------- */
-
-static LRESULT CALLBACK dp_overlay_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-    case WM_ERASEBKGND: {
-        RECT rc;
-        GetClientRect(hwnd, &rc);
-        FillRect((HDC)wp, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
-        return 1;
-    }
-    case WM_NCHITTEST:
-        return HTTRANSPARENT;
-    case WM_MOUSEACTIVATE:
-        return MA_NOACTIVATEANDEAT;
-    default:
-        break;
-    }
-    return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-static void dp_destroy_overlay(void) {
-    if (g_dp.overlay_hwnd) {
-        DestroyWindow(g_dp.overlay_hwnd);
-        g_dp.overlay_hwnd = NULL;
-    }
-    g_dp.using_overlay = FALSE;
-}
-
-static void dp_show_overlay(const RECT *rc, BYTE alpha) {
-    int w, h;
-    if (!rc || alpha == 0) {
-        dp_destroy_overlay();
-        return;
-    }
-    if (!g_dp.overlay_class_reg) {
-        WNDCLASSEXW wc;
-        ZeroMemory(&wc, sizeof(wc));
-        wc.cbSize = sizeof(wc);
-        wc.lpfnWndProc = dp_overlay_proc;
-        wc.hInstance = GetModuleHandleW(NULL);
-        wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-        wc.lpszClassName = DP_OVERLAY_CLASS;
-        if (RegisterClassExW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS) {
-            g_dp.overlay_class_reg = TRUE;
-        }
-    }
-    w = rc->right - rc->left;
-    h = rc->bottom - rc->top;
-    if (w <= 0 || h <= 0) return;
-
-    if (!g_dp.overlay_hwnd) {
-        g_dp.overlay_hwnd = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            DP_OVERLAY_CLASS, L"", WS_POPUP | WS_DISABLED,
-            rc->left, rc->top, w, h, NULL, NULL, GetModuleHandleW(NULL), NULL);
-    }
-    if (!g_dp.overlay_hwnd) return;
-
-    SetLayeredWindowAttributes(g_dp.overlay_hwnd, 0, alpha, LWA_ALPHA);
-    SetWindowPos(g_dp.overlay_hwnd, HWND_TOPMOST, rc->left, rc->top, w, h,
-                 SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
-    g_dp.using_overlay = TRUE;
-}
+/* ---------- Extra Dimmer (Hardware Gamma Ramp ONLY) ---------- */
 
 static void dp_build_identity_ramp(WORD ramp[3][256]) {
     int i;
@@ -448,7 +382,6 @@ static BOOL dp_try_apply_gamma(HDC hdc, double scale) {
 }
 
 void display_restore_dimmer(void) {
-    dp_destroy_overlay();
     if (g_dp.orig_gamma_valid && g_dp.orig_gamma_dev[0]) {
         HDC hdc = CreateDCW(L"DISPLAY", g_dp.orig_gamma_dev, NULL, NULL);
         if (hdc) {
@@ -463,14 +396,11 @@ void display_restore_dimmer(void) {
 void display_apply_dimmer(void) {
     HubMonitorInfo mi;
     int pct;
-    double target_scale;
+    double scale;
     HDC hdc;
-    BOOL gamma_full_ok = FALSE;
-    BOOL gamma_hybrid_ok = FALSE;
-    BYTE overlay_alpha = 0;
 
     if (!g_dp.cfg || g_dp.shutting_down) return;
-    pct = hub_clamp_int(g_dp.cfg->dimmer_pct, 0, 80);
+    pct = hub_clamp_int(g_dp.cfg->dimmer_pct, 0, 100);
 
     if (!g_dp.cfg->dimmer_enabled || pct <= 0) {
         display_restore_dimmer();
@@ -478,16 +408,16 @@ void display_apply_dimmer(void) {
     }
 
     if (!display_get_target_monitor(&mi)) {
-        dp_destroy_overlay();
         return;
     }
 
-    target_scale = 1.0 - ((double)pct / 100.0);
-    if (target_scale < 0.20) target_scale = 0.20;
+    /* Map 0..100% cleanly onto the hardware-accepted gamma ramp range [1.00 .. 0.52] */
+    scale = 1.0 - ((double)pct / 100.0) * 0.48;
+    if (scale < 0.52) scale = 0.52;
 
-    /* Hybrid dimming: pure hardware gamma first, then max safe gamma (0.52) + minimal overlay */
     hdc = CreateDCW(L"DISPLAY", mi.gdi_name, NULL, NULL);
     if (hdc) {
+        BOOL ok;
         if (!g_dp.orig_gamma_valid || _wcsicmp(g_dp.orig_gamma_dev, mi.gdi_name) != 0) {
             if (g_dp.orig_gamma_valid) {
                 HDC old_dc = CreateDCW(L"DISPLAY", g_dp.orig_gamma_dev, NULL, NULL);
@@ -504,26 +434,17 @@ void display_apply_dimmer(void) {
             g_dp.orig_gamma_valid = TRUE;
         }
 
-        if (dp_try_apply_gamma(hdc, target_scale)) {
-            gamma_full_ok = TRUE;
-        } else if (target_scale < 0.52 && dp_try_apply_gamma(hdc, 0.52)) {
-            int a = (int)((1.0 - (target_scale / 0.52)) * 255.0 + 0.5);
-            overlay_alpha = (BYTE)hub_clamp_int(a, 0, 190);
-            gamma_hybrid_ok = TRUE;
-        } else {
-            /* Even max safe hardware gamma failed: restore original ramp before full overlay fallback */
-            SetDeviceGammaRamp(hdc, g_dp.orig_gamma);
+        ok = dp_try_apply_gamma(hdc, scale);
+        if (!ok) {
+            /* Gentle driver-tolerance step-up (+0.03 up to 0.60); never spawns an overlay */
+            double s;
+            for (s = scale + 0.03; s <= 0.6001; s += 0.03) {
+                if (dp_try_apply_gamma(hdc, s)) {
+                    break;
+                }
+            }
         }
         DeleteDC(hdc);
-    }
-
-    if (gamma_full_ok) {
-        dp_destroy_overlay();
-    } else if (gamma_hybrid_ok) {
-        dp_show_overlay(&mi.rect, overlay_alpha);
-    } else {
-        overlay_alpha = (BYTE)hub_clamp_int((pct * 255 + 50) / 100, 0, 215);
-        dp_show_overlay(&mi.rect, overlay_alpha);
     }
 }
 
@@ -541,7 +462,7 @@ void display_set_dimmer_enabled(BOOL enabled) {
 void display_adjust_dimmer(int delta_pct) {
     int np;
     if (!g_dp.cfg) return;
-    np = hub_clamp_int(g_dp.cfg->dimmer_pct + delta_pct, 0, 80);
+    np = hub_clamp_int(g_dp.cfg->dimmer_pct + delta_pct, 0, 100);
     g_dp.cfg->dimmer_pct = np;
     if (np > 0 && !g_dp.cfg->dimmer_enabled) {
         g_dp.cfg->dimmer_enabled = 1;
@@ -554,11 +475,11 @@ void display_adjust_dimmer(int delta_pct) {
 }
 
 BOOL display_dimmer_using_overlay(void) {
-    return g_dp.using_overlay;
+    return FALSE;
 }
 
 const WCHAR *display_dimmer_backend_name(void) {
-    return g_dp.using_overlay ? L"Overlay" : L"Gamma";
+    return L"Gamma";
 }
 
 /* ---------- Smart Refresh Rate (60 Hz <-> 144 Hz) ---------- */

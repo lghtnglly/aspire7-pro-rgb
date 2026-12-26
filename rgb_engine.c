@@ -46,6 +46,7 @@ typedef struct EcState {
     unsigned char oem_r, oem_g, oem_b;
     unsigned char fn_bright_base;
     int has_fn_bright;
+    int gate_armed;
     ULONGLONG last_fn_check;
     ULONGLONG high_power_since;
     float soft_dim_mult;
@@ -187,7 +188,12 @@ void ec_gate_on_dark(void) {
     g_ec.fn_set(CMD_RGB_LIVE, br_on, 4);
     g_ec.prev[0] = g_ec.prev[1] = g_ec.prev[2] = 0;
     g_ec.has_prev = 1;
+    g_ec.gate_armed = 1;
     ec_record_fn_bright();
+}
+
+BOOL ec_is_gate_armed(void) {
+    return g_ec.gate_armed != 0;
 }
 
 void ec_send_rgb(unsigned char r, unsigned char g, unsigned char b, int force) {
@@ -215,6 +221,7 @@ void ec_led_idle_sleep(void) {
     unsigned char br_off[4]   = { 0x00, 0x00, 0x00, 0xF4 };
     g_ec.cur_r = g_ec.cur_g = g_ec.cur_b = 0;
     g_ec.has_prev = 0;
+    g_ec.gate_armed = 0;
     g_ec.high_power_since = 0;
     g_ec.soft_dim_mult = 1.0f;
     if (!g_ec.fn_set) return;
@@ -229,6 +236,7 @@ void ec_led_off(void) {
     unsigned char gate_on[4] = { 0x07, 0x10, 0x01, 0xE0 };
     g_ec.cur_r = g_ec.cur_g = g_ec.cur_b = 0;
     g_ec.has_prev = 0;
+    g_ec.gate_armed = 0;
     g_ec.high_power_since = 0;
     g_ec.soft_dim_mult = 1.0f;
     if (!g_ec.fn_set) return;

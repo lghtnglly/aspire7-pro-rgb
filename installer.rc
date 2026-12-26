@@ -9,8 +9,8 @@
 205 RCDATA "assets\\Poppins-Medium.ttf"
 
 1 VERSIONINFO
-FILEVERSION 2,0,1,0
-PRODUCTVERSION 2,0,1,0
+FILEVERSION 2,0,2,0
+PRODUCTVERSION 2,0,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS__WINDOWS32
@@ -23,12 +23,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "lghtnglly\0"
             VALUE "FileDescription",  "Aspire 7 Pro Hub Setup Installer\0"
-            VALUE "FileVersion",      "2.0.1.0\0"
+            VALUE "FileVersion",      "2.0.2.0\0"
             VALUE "InternalName",     "Aspire7ProHub_Setup\0"
             VALUE "LegalCopyright",   "Copyright (c) 2026 lghtnglly\0"
-            VALUE "OriginalFilename", "Aspire7ProHub_Setup_v2.0.1.exe\0"
+            VALUE "OriginalFilename", "Aspire7ProHub_Setup_v2.0.2.exe\0"
             VALUE "ProductName",      "Aspire 7 Pro Hub Setup\0"
-            VALUE "ProductVersion",   "2.0.1.0\0"
+            VALUE "ProductVersion",   "2.0.2.0\0"
         END
     END
     BLOCK "VarFileInfo"

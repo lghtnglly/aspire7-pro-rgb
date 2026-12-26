@@ -2,6 +2,15 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v2.0.2] - 2026-12-26
+
+### Fixed
+- **Startup / mode-click dead backlight bug**: added `gate_armed` state tracking (`ec_is_gate_armed()` — `0` on init, `ec_led_off()`, and `ec_led_idle_sleep()`; `1` on `ec_gate_on_dark()`). `apply_mode_internal()` now always arms the EC gate and resets `wake_fade` whenever `!ec_is_gate_armed() || prev_mode == HUB_MODE_OFF`, so launching with a non-Off mode in INI or clicking any active mode lights up immediately without needing to toggle `Off` first.
+
+### Changed
+- **Extra Dimmer (`0–100%`) hardware gamma ramp only**: removed the overlay window completely so clicks, taskbar, and fullscreen apps are never intercepted. Maps `0–100%` cleanly onto the hardware-accepted `SetDeviceGammaRamp` range (`1.00` down to `0.52`, gentle `+0.03` tolerance up to `0.60` if needed) and always displays `XX% · Hardware ramp` (`XX% · Ramp perangkat keras`).
+- Rebuilt Setup Installer as **`Aspire7ProHub_Setup_v2.0.2.exe`**.
+
 ## [v2.0.1] - 2026-12-26
 
 ### Fixed
