@@ -20,7 +20,7 @@ static const GUID kGUID_ACDC_POWER_SOURCE =
 #define PICKER_EXTRA_H      74
 #define WIN_H_DISPLAY       530
 #define WIN_H_SETTINGS      560
-#define SETTINGS_CONTENT_H  792
+#define SETTINGS_CONTENT_H  884
 
 #define WIN_H_UPDATE        476
 
@@ -33,6 +33,7 @@ static const GUID kGUID_ACDC_POWER_SOURCE =
 #define TIMER_AUTOUPD_ID    2
 #define TIMER_OSD_HOLD_ID   3
 #define TIMER_OSD_FADE_ID   4
+#define TIMER_HK_RETRY_ID   5
 
 #define TRAY_UID            1
 #define IDM_OPEN            100
@@ -93,7 +94,11 @@ static const HubHotkey kDefaultHotkeys[HUB_HK_COUNT] = {
     { MOD_ALT | MOD_SHIFT,   VK_LEFT  }, /* Color prev */
     { MOD_CONTROL | MOD_ALT, VK_RIGHT }, /* Mode next */
     { MOD_CONTROL | MOD_ALT, VK_LEFT  }, /* Mode prev */
-    { MOD_CONTROL | MOD_ALT, VK_DOWN  }  /* Toggle off */
+    { MOD_CONTROL | MOD_ALT, VK_DOWN  }, /* Toggle off */
+    { MOD_CONTROL | MOD_ALT, VK_OEM_4 }, /* Dimmer darker [ */
+    { MOD_CONTROL | MOD_ALT, VK_OEM_6 }, /* Dimmer brighter ] */
+    { MOD_CONTROL | MOD_ALT, VK_OEM_5 }, /* Toggle dimmer \ */
+    { MOD_CONTROL | MOD_ALT, 'R'      }  /* Toggle refresh rate */
 };
 
 /* ---------- Bilingual Formal Strings (EN / ID — zero jargon, zero !) ---------- */
@@ -125,7 +130,7 @@ enum {
     STR_BATT_TITLE, STR_LOW_BATT_OFF, STR_LOW_BATT_THRESH,
     STR_SAVER_BLINK, STR_FULL_BLINK,
     STR_HOTKEYS_TITLE, STR_HK_BRIGHT, STR_HK_COLOR, STR_HK_MODE, STR_HK_OFF,
-    STR_HK_PRESS, STR_HK_DISPLAY_NOTE,
+    STR_HK_DIMMER, STR_HK_DIM_TOG, STR_HK_HZ, STR_HK_PRESS,
     STR_UPDATES, STR_CHECK_NOW, STR_CHECKING, STR_UPTODATE,
     STR_NET_OFFLINE, STR_RATE_LIMITED, STR_UPD_FAIL, STR_DL_FAIL,
     STR_UPD_AVAIL_FMT, STR_UPD_CUR_FMT, STR_UPD_WHATS_NEW, STR_UPD_NOTES_FALLBACK,
@@ -183,7 +188,7 @@ static const WCHAR *kStr[STR_COUNT][2] = {
 
     { L"Extra Dimmer",                     L"Peredup Ekstra" },
     { L"Dimmer level",                     L"Tingkat peredup" },
-    { L"Ctrl+Alt+[ / ] / \\  ·  Middle-click tray", L"Ctrl+Alt+[ / ] / \\  ·  Klik tengah ikon baki" },
+    { L"%ls / %ls / %ls  ·  Middle-click tray", L"%ls / %ls / %ls  ·  Klik tengah ikon baki" },
     { L"On",                               L"Aktif" },
     { L"Off",                              L"Mati" },
     { L"Hardware ramp",                    L"Ramp perangkat keras" },
@@ -193,7 +198,7 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Auto high rate only on charger",   L"Otomatis tinggi hanya saat mengisi daya" },
     { L"Add App",                          L"Tambah Aplikasi" },
     { L"No applications added yet.",       L"Belum ada aplikasi ditambahkan." },
-    { L"Ctrl+Alt+R toggles refresh rate.", L"Ctrl+Alt+R menukar refresh rate." },
+    { L"%ls toggles refresh rate.",        L"%ls menukar refresh rate." },
     { L"Manual",                           L"Manual" },
 
     { L"Appearance",                       L"Tampilan" },
@@ -229,8 +234,10 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Color slot",                       L"Slot warna" },
     { L"Lighting mode",                    L"Mode lampu" },
     { L"Toggle off",                       L"Mati / nyala" },
+    { L"Extra Dimmer",                     L"Peredup Ekstra" },
+    { L"Dim on/off",                       L"Sakelar redup" },
+    { L"Refresh rate",                     L"Refresh rate" },
     { L"Press key",                        L"Tekan tombol" },
-    { L"Display: Ctrl+Alt+[ / ] / \\ (Dimmer), Ctrl+Alt+R (Hz)", L"Layar: Ctrl+Alt+[ / ] / \\ (Peredup), Ctrl+Alt+R (Hz)" },
     { L"Updates",                          L"Pembaruan" },
     { L"Check now",                        L"Periksa" },
     { L"Checking...",                      L"Memeriksa..." },
@@ -289,6 +296,7 @@ enum {
     HIT_TOGGLE_SAVER_BLINK, HIT_TOGGLE_FULL_BLINK,
     HIT_TOGGLE_HOTKEY, HIT_HK_RESET,
     HIT_HK_0, HIT_HK_1, HIT_HK_2, HIT_HK_3, HIT_HK_4, HIT_HK_5, HIT_HK_6,
+    HIT_HK_7, HIT_HK_8, HIT_HK_9, HIT_HK_10,
     HIT_TOGGLE_AUTOUPD, HIT_CHECK_UPDATE,
     /* Update modal & footer */
     HIT_UPD_LATER, HIT_UPD_NOW,
@@ -341,6 +349,8 @@ typedef struct AppState {
     int disp_scroll_y;
     int recording_hk;
     int hk_ok[HUB_HK_COUNT];
+    int hk_retried;
+    UINT wm_taskbar_created;
 
     /* Runtime animation / idle / alert state */
     LARGE_INTEGER qpc_freq;
@@ -463,13 +473,19 @@ COLORREF hub_get_accent(void) {
     if (g_app.alert_kind == HUB_ALERT_FULL_GREEN)   return RGB(0, 230, 118);
     if (g_app.cfg.mode == HUB_MODE_OFF || g_app.idle_state == HUB_IDLE_STATE_OFF || g_app.low_batt_off)
         return RGB(131, 184, 26); /* Brand lime #83B81A when RGB is off */
-    if (g_app.cfg.mode == HUB_MODE_RAINBOW || g_app.cfg.mode == HUB_MODE_AMBIENT) {
+    if (g_app.cfg.mode == HUB_MODE_RAINBOW || g_app.cfg.mode == HUB_MODE_AMBIENT ||
+        (g_app.cfg.mode == HUB_MODE_MUSIC && g_app.cfg.music_color_mode == HUB_MUSIC_COL_DYNAMIC)) {
+        int max_c;
         ec_get_current_rgb(&r, &g, &b);
-        if (r + g + b >= 30) return RGB(r, g, b);
-    }
-    if (g_app.cfg.mode == HUB_MODE_MUSIC && g_app.cfg.music_color_mode == HUB_MUSIC_COL_DYNAMIC) {
-        ec_get_current_rgb(&r, &g, &b);
-        if (r + g + b >= 30) return RGB(r, g, b);
+        max_c = (int)r;
+        if ((int)g > max_c) max_c = (int)g;
+        if ((int)b > max_c) max_c = (int)b;
+        if (max_c >= 8) {
+            double sc = 255.0 / (double)max_c;
+            return RGB(hub_clamp_int((int)lround((double)r * sc), 0, 255),
+                       hub_clamp_int((int)lround((double)g * sc), 0, 255),
+                       hub_clamp_int((int)lround((double)b * sc), 0, 255));
+        }
     }
     return RGB(g_app.cfg.base_r, g_app.cfg.base_g, g_app.cfg.base_b);
 }
@@ -639,13 +655,23 @@ static void rebuild_gp_fonts(void) {
 }
 
 /* Guarantee readable contrast for dynamic RGB accent on dark or light cards. */
-static COLORREF readable_accent(COLORREF c) {
+static double rgb_luminance(COLORREF c) {
     double r = (double)GetRValue(c) / 255.0;
     double g = (double)GetGValue(c) / 255.0;
     double b = (double)GetBValue(c) / 255.0;
-    double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if (!g_app.is_light && lum < 0.36) return blend_col(c, RGB(255, 255, 255), 0.44f);
-    if (g_app.is_light && lum > 0.52)  return blend_col(c, RGB(17, 24, 39), 0.42f);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+static COLORREF readable_accent(COLORREF c) {
+    double lum = rgb_luminance(c);
+    if (!g_app.is_light && lum < 0.45) {
+        float t = hub_clamp_f((float)((0.48 - lum) / (1.0 - lum)), 0.0f, 0.72f);
+        return blend_col(c, RGB(255, 255, 255), t);
+    }
+    if (g_app.is_light && lum > 0.42) {
+        float t = hub_clamp_f((float)((lum - 0.36) / lum), 0.0f, 0.65f);
+        return blend_col(c, RGB(17, 24, 39), t);
+    }
     return c;
 }
 
@@ -710,6 +736,23 @@ static int startup_set_reg(int enable) {
     }
     RegCloseKey(hk);
     return rc == ERROR_SUCCESS;
+}
+
+static void startup_ensure_current_path(void) {
+    HKEY hk = NULL;
+    WCHAR cur[MAX_PATH + 32] = {0};
+    WCHAR expected[MAX_PATH + 16];
+    DWORD sz = sizeof(cur) - sizeof(WCHAR), type = 0;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, HUB_RUN_KEY_PATH, 0, KEY_QUERY_VALUE, &hk) != ERROR_SUCCESS)
+        return;
+    if (RegQueryValueExW(hk, HUB_RUN_VAL_NAME, NULL, &type, (LPBYTE)cur, &sz) == ERROR_SUCCESS &&
+        type == REG_SZ) {
+        swprintf(expected, MAX_PATH + 16, L"\"%ls\" --tray", g_app.exe_path);
+        RegCloseKey(hk);
+        if (_wcsicmp(cur, expected) != 0) startup_set_reg(1);
+        return;
+    }
+    RegCloseKey(hk);
 }
 
 /* ---------- Backward-Compatible SSD-Safe INI ---------- */
@@ -870,6 +913,7 @@ static void load_settings(void) {
     g_app.cfg.full_green_blink   = read_ini_int(L"Power", L"full_green_blink", 1) ? 1 : 0;
 
     g_app.startup_enabled = startup_read_reg();
+    if (g_app.startup_enabled) startup_ensure_current_path();
     sync_picker_from_base();
     g_app.settings_dirty = 0;
 }
@@ -952,6 +996,9 @@ static void format_hotkey(const HubHotkey *hk, WCHAR *out, size_t cap) {
     else if (hk->vk == VK_DOWN)  wcscpy(key_name, L"Down");
     else if (hk->vk == VK_LEFT)  wcscpy(key_name, L"Left");
     else if (hk->vk == VK_RIGHT) wcscpy(key_name, L"Right");
+    else if (hk->vk == VK_OEM_4) wcscpy(key_name, L"[");
+    else if (hk->vk == VK_OEM_6) wcscpy(key_name, L"]");
+    else if (hk->vk == VK_OEM_5) wcscpy(key_name, L"\\");
     else {
         UINT scan = MapVirtualKeyW(hk->vk, MAPVK_VK_TO_VSC);
         if (GetKeyNameTextW((LONG)(scan << 16), key_name, 31) <= 0)
@@ -966,24 +1013,20 @@ static void apply_hotkeys(int enable) {
         UnregisterHotKey(g_app.hwnd, HUB_HK_BASE_ID + i);
         g_app.hk_ok[i] = 1;
     }
-    UnregisterHotKey(g_app.hwnd, HUB_HK_ID_DIM_DOWN);
-    UnregisterHotKey(g_app.hwnd, HUB_HK_ID_DIM_UP);
-    UnregisterHotKey(g_app.hwnd, HUB_HK_ID_DIM_TOG);
-    UnregisterHotKey(g_app.hwnd, HUB_HK_ID_HZ_TOG);
 
     if (!g_app.hwnd) return;
-
-    /* Always register fixed non-conflicting Display hotkeys */
-    RegisterHotKey(g_app.hwnd, HUB_HK_ID_DIM_DOWN, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_OEM_4); /* [ */
-    RegisterHotKey(g_app.hwnd, HUB_HK_ID_DIM_UP,   MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_OEM_6); /* ] */
-    RegisterHotKey(g_app.hwnd, HUB_HK_ID_DIM_TOG,  MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_OEM_5); /* \ */
-    RegisterHotKey(g_app.hwnd, HUB_HK_ID_HZ_TOG,   MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R');
+    KillTimer(g_app.hwnd, TIMER_HK_RETRY_ID);
 
     g_app.cfg.hotkey_enabled = enable ? 1 : 0;
     if (enable && g_app.recording_hk < 0) {
+        int any_failed = 0;
         for (i = 0; i < HUB_HK_COUNT; i++) {
             g_app.hk_ok[i] = RegisterHotKey(g_app.hwnd, HUB_HK_BASE_ID + i,
                                             g_app.cfg.hk[i].mod | MOD_NOREPEAT, g_app.cfg.hk[i].vk) ? 1 : 0;
+            if (!g_app.hk_ok[i]) any_failed = 1;
+        }
+        if (any_failed && !g_app.hk_retried) {
+            SetTimer(g_app.hwnd, TIMER_HK_RETRY_ID, 5000, NULL);
         }
     }
 }
@@ -992,6 +1035,7 @@ static void reset_default_hotkeys(void) {
     int i;
     for (i = 0; i < HUB_HK_COUNT; i++) g_app.cfg.hk[i] = kDefaultHotkeys[i];
     g_app.recording_hk = -1;
+    g_app.hk_retried = 0;
     g_app.settings_dirty = 1;
     apply_hotkeys(g_app.cfg.hotkey_enabled);
     save_settings();
@@ -1749,11 +1793,12 @@ static void gp_toggle(GpGraphics *gr, const RECT *rc, int on, COLORREF accent, i
     COLORREF ra = readable_accent(accent);
     COLORREF bg = on ? ra : (hov ? th->hover : th->ctrl);
     COLORREF bdr = on ? ra : th->border;
+    COLORREF knob = on ? (rgb_luminance(ra) > 0.62 ? RGB(17, 24, 39) : RGB(255, 255, 255)) : th->muted;
     REAL thumb_r = (h - (REAL)S(6)) * 0.5f;
     REAL cy = (REAL)rc->top + h * 0.5f;
     REAL cx = on ? ((REAL)rc->right - (REAL)S(3) - thumb_r) : ((REAL)rc->left + (REAL)S(3) + thumb_r);
     gp_round_rect(gr, rc, h * 0.5f, bg, bdr, 1.0f);
-    gp_circle(gr, cx, cy, thumb_r, on ? RGB(255, 255, 255) : th->muted, on ? RGB(255, 255, 255) : th->muted, 0.0f);
+    gp_circle(gr, cx, cy, thumb_r, knob, knob, 0.0f);
 }
 
 static void gp_slider(GpGraphics *gr, const RECT *rc, int val, int mn, int mx,
@@ -1932,11 +1977,15 @@ static void compute_layout(void) {
             SetRect(&g_app.rc_ctrl[HIT_HK_4], bx, oy + S(696), bx + bw2, oy + S(716));
             SetRect(&g_app.rc_ctrl[HIT_HK_5], bx + bw2 + S(6), oy + S(696), cx + cw, oy + S(716));
             SetRect(&g_app.rc_ctrl[HIT_HK_6], bx, oy + S(720), cx + cw, oy + S(740));
+            SetRect(&g_app.rc_ctrl[HIT_HK_7], bx, oy + S(744), bx + bw2, oy + S(764));
+            SetRect(&g_app.rc_ctrl[HIT_HK_8], bx + bw2 + S(6), oy + S(744), cx + cw, oy + S(764));
+            SetRect(&g_app.rc_ctrl[HIT_HK_9], bx, oy + S(768), cx + cw, oy + S(788));
+            SetRect(&g_app.rc_ctrl[HIT_HK_10], bx, oy + S(792), cx + cw, oy + S(812));
         }
 
         /* Card 5: Updates */
-        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(124), oy + S(758), cx + cw - S(50), oy + S(780));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(42), oy + S(758), cx + cw, oy + S(780));
+        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(124), oy + S(841), cx + cw - S(50), oy + S(863));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(42), oy + S(841), cx + cw, oy + S(863));
 
         for (i = HIT_THEME_SYS; i <= HIT_CHECK_UPDATE; i++) {
             if (g_app.rc_ctrl[i].bottom <= vp_top || g_app.rc_ctrl[i].top >= vp_bot)
@@ -1978,8 +2027,7 @@ static void paint_rgb_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COLORRE
                 RECT mfi = { bar.left, bar.top, bar.left + fw, bar.bottom };
                 gp_round_rect(gr, &mfi, (REAL)S(6), accent, accent, 0.0f);
             } else {
-                COLORREF live_c = RGB(cr, cg, cb);
-                if (cr + cg + cb < 15) live_c = accent;
+                COLORREF live_c = (cr + cg + cb < 90) ? readable_accent(accent) : readable_accent(RGB(cr, cg, cb));
                 gp_round_rect(gr, &bar, (REAL)S(6), live_c, live_c, 0.0f);
             }
         }
@@ -2120,7 +2168,14 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
     gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_DIMMER], g_app.cfg.dimmer_pct, 0, 100, ra,
               g_app.hover_id == HIT_SLIDER_DIMMER, g_app.drag_id == HIT_SLIDER_DIMMER, g_app.cfg.dimmer_enabled, th);
     SetRect(&rc, cx, oy + S(92), cx + cw, oy + S(110));
-    gp_text(gr, hdc, tr(STR_DIMMER_HINT), &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
+    {
+        WCHAR k0[48], k1[48], k2[48], hbuf[192];
+        format_hotkey(&g_app.cfg.hk[HUB_HK_DIM_DOWN], k0, 48);
+        format_hotkey(&g_app.cfg.hk[HUB_HK_DIM_UP],   k1, 48);
+        format_hotkey(&g_app.cfg.hk[HUB_HK_DIM_TOG],  k2, 48);
+        swprintf(hbuf, 192, tr(STR_DIMMER_HINT), k0, k1, k2);
+        gp_text(gr, hdc, hbuf, &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
+    }
 
     /* Card 2: Smart Refresh Rate + Whitelist */
     rows = g_app.cfg.whitelist_count > 0 ? g_app.cfg.whitelist_count : 1;
@@ -2182,7 +2237,12 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
     }
 
     SetRect(&rc, cx, card2_bot - S(22), cx + cw, card2_bot - S(4));
-    gp_text(gr, hdc, tr(STR_RR_HINT), &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
+    {
+        WCHAR khz[48];
+        format_hotkey(&g_app.cfg.hk[HUB_HK_HZ_TOG], khz, 48);
+        swprintf(buf, 128, tr(STR_RR_HINT), khz);
+        gp_text(gr, hdc, buf, &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
+    }
     RestoreDC(hdc, saved_dc);
     GdipResetClip(gr);
 }
@@ -2294,18 +2354,21 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
     gp_text(gr, hdc, tr(STR_FULL_BLINK), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_FULL_BLINK], g_app.cfg.full_green_blink, accent, g_app.hover_id == HIT_TOGGLE_FULL_BLINK, th);
 
-    /* Card 4: Keyboard Shortcuts + Card 5: Updates */
-    SetRect(&card, pad, oy + S(616), pad + inner_w, oy + S(748));
+    /* Card 4: Keyboard Shortcuts (all 11 RGB + Display shortcuts) */
+    SetRect(&card, pad, oy + S(616), pad + inner_w, oy + S(820));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(620), cx + cw - S(112), oy + S(642));
     gp_text(gr, hdc, tr(STR_HOTKEYS_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_HK_RESET], tr(STR_RESET), 0, g_app.hover_id == HIT_HK_RESET, accent, (REAL)S(6), g_app.f_micro, th);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], g_app.cfg.hotkey_enabled, accent, g_app.hover_id == HIT_TOGGLE_HOTKEY, th);
     {
-        const WCHAR *rl[4] = { tr(STR_HK_BRIGHT), tr(STR_HK_COLOR), tr(STR_HK_MODE), tr(STR_HK_OFF) };
-        const int ry[4] = { 648, 672, 696, 720 };
+        const WCHAR *rl[7] = {
+            tr(STR_HK_BRIGHT), tr(STR_HK_COLOR), tr(STR_HK_MODE), tr(STR_HK_OFF),
+            tr(STR_HK_DIMMER), tr(STR_HK_DIM_TOG), tr(STR_HK_HZ)
+        };
+        const int ry[7] = { 648, 672, 696, 720, 744, 768, 792 };
         int ri;
-        for (ri = 0; ri < 4; ri++) {
+        for (ri = 0; ri < 7; ri++) {
             SetRect(&rc, cx, oy + S(ry[ri]), cx + S(80), oy + S(ry[ri] + 20));
             gp_text(gr, hdc, rl[ri], &rc, g_app.f_micro, g_app.cfg.hotkey_enabled ? th->muted : th->subtle, DT_LEFT, DT_VCENTER, FALSE);
         }
@@ -2323,9 +2386,10 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
         }
     }
 
-    SetRect(&card, pad, oy + S(752), pad + inner_w, oy + S(788));
+    /* Card 5: Updates */
+    SetRect(&card, pad, oy + S(832), pad + inner_w, oy + S(872));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
-    SetRect(&rc, cx, oy + S(758), cx + cw - S(130), oy + S(780));
+    SetRect(&rc, cx, oy + S(841), cx + cw - S(130), oy + S(863));
     gp_text(gr, hdc, g_app.upd.status_msg[0] ? g_app.upd.status_msg : tr(STR_UPDATES), &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_CHECK_UPDATE], tr(STR_CHECK_NOW), 0, g_app.hover_id == HIT_CHECK_UPDATE, accent, (REAL)S(6), g_app.f_micro, th);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], g_app.cfg.auto_update, accent, g_app.hover_id == HIT_TOGGLE_AUTOUPD, th);
@@ -2340,8 +2404,9 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
             int vp_h = vp_bot - vp_top;
             int th_h = MulDiv(vp_h, vp_h, S(SETTINGS_CONTENT_H));
             int ty = vp_top + MulDiv(g_app.scroll_y, vp_h - th_h, ms);
-            RECT sb = { S(WIN_W - 6), ty + S(4), S(WIN_W - 2), ty + th_h - S(4) };
-            gp_round_rect(gr, &sb, (REAL)S(2), th->border, th->border, 0.0f);
+            COLORREF sb_col = blend_col(th->border, th->muted, 0.5f);
+            RECT sb = { S(WIN_W - 7), ty + S(4), S(WIN_W - 3), ty + th_h - S(4) };
+            gp_round_rect(gr, &sb, (REAL)S(2), sb_col, sb_col, 0.0f);
         }
     }
 }
@@ -2973,9 +3038,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); break;
         case HIT_HK_RESET: reset_default_hotkeys(); InvalidateRect(hwnd, NULL, FALSE); break;
         case HIT_HK_0: case HIT_HK_1: case HIT_HK_2: case HIT_HK_3:
-        case HIT_HK_4: case HIT_HK_5: case HIT_HK_6: {
+        case HIT_HK_4: case HIT_HK_5: case HIT_HK_6:
+        case HIT_HK_7: case HIT_HK_8: case HIT_HK_9: case HIT_HK_10: {
             int idx = hit - HIT_HK_0;
             g_app.recording_hk = (g_app.recording_hk == idx) ? -1 : idx;
+            g_app.hk_retried = 0;
             apply_hotkeys(g_app.cfg.hotkey_enabled);
             InvalidateRect(hwnd, NULL, FALSE); break;
         }
@@ -3026,6 +3093,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_app.cfg.hk[g_app.recording_hk].mod = mod;
                 g_app.cfg.hk[g_app.recording_hk].vk = vk;
                 g_app.recording_hk = -1;
+                g_app.hk_retried = 0;
                 g_app.settings_dirty = 1;
                 apply_hotkeys(g_app.cfg.hotkey_enabled);
                 save_settings();
@@ -3039,22 +3107,18 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_HOTKEY:
-        switch ((int)wp) {
-        case HUB_HK_ID_DIM_DOWN: display_adjust_dimmer(10);  break; /* darker */
-        case HUB_HK_ID_DIM_UP:   display_adjust_dimmer(-10); break; /* brighter */
-        case HUB_HK_ID_DIM_TOG:  display_set_dimmer_enabled(!g_app.cfg.dimmer_enabled); break;
-        case HUB_HK_ID_HZ_TOG:   display_toggle_refresh_rate(); break;
-        default:
-            switch ((int)wp - HUB_HK_BASE_ID) {
-            case HUB_HK_BRIGHT_UP:   adjust_brightness( 1); osd_show_mode(); break;
-            case HUB_HK_BRIGHT_DOWN: adjust_brightness(-1); osd_show_mode(); break;
-            case HUB_HK_COLOR_NEXT:  cycle_color_slot_dir( 1); osd_show_mode(); break;
-            case HUB_HK_COLOR_PREV:  cycle_color_slot_dir(-1); osd_show_mode(); break;
-            case HUB_HK_MODE_NEXT:   cycle_mode_dir( 1); osd_show_mode(); break;
-            case HUB_HK_MODE_PREV:   cycle_mode_dir(-1); osd_show_mode(); break;
-            case HUB_HK_TOGGLE_OFF:  toggle_off_mode(); osd_show_mode(); break;
-            }
-            break;
+        switch ((int)wp - HUB_HK_BASE_ID) {
+        case HUB_HK_BRIGHT_UP:   adjust_brightness( 1); osd_show_mode(); break;
+        case HUB_HK_BRIGHT_DOWN: adjust_brightness(-1); osd_show_mode(); break;
+        case HUB_HK_COLOR_NEXT:  cycle_color_slot_dir( 1); osd_show_mode(); break;
+        case HUB_HK_COLOR_PREV:  cycle_color_slot_dir(-1); osd_show_mode(); break;
+        case HUB_HK_MODE_NEXT:   cycle_mode_dir( 1); osd_show_mode(); break;
+        case HUB_HK_MODE_PREV:   cycle_mode_dir(-1); osd_show_mode(); break;
+        case HUB_HK_TOGGLE_OFF:  toggle_off_mode(); osd_show_mode(); break;
+        case HUB_HK_DIM_DOWN:    display_adjust_dimmer(10);  break; /* darker */
+        case HUB_HK_DIM_UP:      display_adjust_dimmer(-10); break; /* brighter */
+        case HUB_HK_DIM_TOG:     display_set_dimmer_enabled(!g_app.cfg.dimmer_enabled); break;
+        case HUB_HK_HZ_TOG:      display_toggle_refresh_rate(); break;
         }
         return 0;
     case WM_INPUT:
@@ -3087,6 +3151,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (wp == TIMER_FRAME_ID) on_frame_tick();
         else if (wp == TIMER_AUTOUPD_ID) { KillTimer(hwnd, TIMER_AUTOUPD_ID); if (g_app.cfg.auto_update) start_update_check(0); }
+        else if (wp == TIMER_HK_RETRY_ID) {
+            KillTimer(hwnd, TIMER_HK_RETRY_ID);
+            g_app.hk_retried = 1;
+            if (g_app.cfg.hotkey_enabled && g_app.recording_hk < 0) apply_hotkeys(1);
+        }
         else display_power_on_timer(wp);
         return 0;
     case WM_HUB_UPD_RESULT:
@@ -3152,6 +3221,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
         save_settings();
         KillTimer(hwnd, TIMER_AUTOUPD_ID);
+        KillTimer(hwnd, TIMER_HK_RETRY_ID);
         apply_hotkeys(0);
         g_app.cfg.mode = HUB_MODE_OFF;
         sync_raw_input_registration();
@@ -3174,6 +3244,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         free_gp_fonts();
         unload_embedded_fonts();
         PostQuitMessage(0);
+        return 0;
+    }
+    if (g_app.wm_taskbar_created && msg == g_app.wm_taskbar_created) {
+        add_tray_icon();
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -3224,6 +3298,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE hprev, LPWSTR cmdline, int show) 
     QueryPerformanceFrequency(&g_app.qpc_freq);
     g_app.dpi = query_initial_dpi();
     g_app.hinst = hinst;
+    g_app.wm_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
 
     ZeroMemory(&gsi, sizeof(gsi));
     gsi.GdiplusVersion = 1;

@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.0.2"
+#define HUB_VERSION         L"2.0.3"
 #define HUB_VER_MAJOR       2
 #define HUB_VER_MINOR       0
-#define HUB_VER_PATCH       2
+#define HUB_VER_PATCH       3
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -75,7 +75,7 @@ extern "C" {
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_UPD_API_HOST    L"api.github.com"
 #define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.0.2"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.0.3"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
@@ -173,16 +173,15 @@ enum {
     HUB_HK_MODE_NEXT,
     HUB_HK_MODE_PREV,
     HUB_HK_TOGGLE_OFF,
+    HUB_HK_DIM_DOWN,     /* Ctrl+Alt+[ */
+    HUB_HK_DIM_UP,       /* Ctrl+Alt+] */
+    HUB_HK_DIM_TOG,      /* Ctrl+Alt+\ */
+    HUB_HK_HZ_TOG,       /* Ctrl+Alt+R */
     HUB_HK_COUNT
 };
 
-/* Fixed non-conflicting Display hotkeys */
 enum {
-    HUB_HK_BASE_ID      = 10,
-    HUB_HK_ID_DIM_DOWN  = 30,   /* Ctrl+Alt+[ */
-    HUB_HK_ID_DIM_UP    = 31,   /* Ctrl+Alt+] */
-    HUB_HK_ID_DIM_TOG   = 32,   /* Ctrl+Alt+\ */
-    HUB_HK_ID_HZ_TOG    = 33    /* Ctrl+Alt+R */
+    HUB_HK_BASE_ID = 10
 };
 
 /* ---------- Shared Structs ---------- */

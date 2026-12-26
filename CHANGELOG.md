@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to **Aspire 7 Pro RGB** are documented in this file.
+All notable changes to **Aspire 7 Pro Hub** are documented in this file.
+
+## [v2.0.3] - 2026-12-26
+
+### Fixed
+- **Startup & boot hotkeys reliability**: Setup Installer now enables **Start with Windows** (`--tray`) by default so global shortcuts work immediately after sign-in without opening the app manually. Added stale startup registry path refresh, `TaskbarCreated` tray recovery, and a one-shot `5 s` retry timer (`TIMER_HK_RETRY_ID`) when a hotkey fails registration during early Windows login.
+- **UI contrast with dark & dim colors**: normalized live dynamic accents (`Rainbow`, `Screen Ambient`, `Music Sync` dynamic) so low keyboard brightness never dims the UI accent; upgraded `readable_accent()` luminance blending for crisp readability of `#002BFF` Blue and dark custom colors in Dark Mode (and Yellow/Cyan in Light Mode); switched bright ON toggle knobs to `#111827`; lifted the live preview bar at low brightness (`10%`).
+
+### Changed
+- **All 11 shortcuts now customizable in `Settings`**: expanded the `Keyboard Shortcuts` card from 7 to 11 click-to-rebind pills covering both RGB (`Brightness +/-`, `Color +/-`, `Mode +/-`, `Toggle off`) and Display (`Extra Dimmer +/-`, `Toggle dimmer`, `Refresh rate`), persisted as `hk0..hk10` in `rgb_key.ini`, with dynamic hint labels on the `Display` tab and a clearer `4 px` Settings scrollbar.
+- Rebuilt Setup Installer as **`Aspire7ProHub_Setup_v2.0.3.exe`**.
 
 ## [v2.0.2] - 2026-12-26
 
