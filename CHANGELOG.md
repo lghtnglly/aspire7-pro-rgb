@@ -2,6 +2,16 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v2.0.1] - 2026-12-26
+
+### Fixed
+- **Idle Auto-Off 1-second LED flash**: added `ec_led_idle_sleep()` (`{0,0,0,0xF0}` + `{0,0,0,0xF4}` only, never reloading OEM color or `0xE0`) for `IDLE_STATE_OFF` and `Low Battery Auto-OFF`. `WM_INPUT` now ignores key-up releases (`RI_KEY_BREAK`) and enforces a `350 ms` post-sleep guard to prevent stray packets from waking the backlight immediately after sleep.
+- **Extra Dimmer > 50% blocking taskbar and clicks**: switched to hybrid hardware + overlay dimming (applies max safe hardware gamma `0.52` / ~48% dim first, then only the residual overlay alpha needed) with a `WS_POPUP | WS_DISABLED`, `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` overlay handling `WM_NCHITTEST` (`HTTRANSPARENT`) and `WM_MOUSEACTIVATE` (`MA_NOACTIVATEANDEAT`) — verified via `WindowFromPoint` against `Shell_TrayWnd`.
+- **Jagged / pixelated UI text & Display contrast**: migrated text rendering from GDI+ `GdipDrawString` to native Win32 ClearType `DrawTextW` (`Poppins`, `CLEARTYPE_QUALITY`, lower memory footprint with GDI+ font collection removed), added an embedded Per-Monitor V2 `app.manifest`, luminance-clamped `60 Hz` / `144 Hz` accent readouts, and crisp `#FFFFFF` thumbs on active toggles.
+
+### Changed
+- Rebuilt Setup Installer as **`Aspire7ProHub_Setup_v2.0.1.exe`**.
+
 ## [v2.0.0] - 2026-12-26
 
 ### Added

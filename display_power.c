@@ -361,6 +361,8 @@ static LRESULT CALLBACK dp_overlay_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     }
     case WM_NCHITTEST:
         return HTTRANSPARENT;
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATEANDEAT;
     default:
         break;
     }
@@ -375,10 +377,12 @@ static void dp_destroy_overlay(void) {
     g_dp.using_overlay = FALSE;
 }
 
-static void dp_show_overlay(const RECT *rc, int dim_pct) {
-    BYTE alpha;
+static void dp_show_overlay(const RECT *rc, BYTE alpha) {
     int w, h;
-    if (!rc) return;
+    if (!rc || alpha == 0) {
+        dp_destroy_overlay();
+        return;
+    }
     if (!g_dp.overlay_class_reg) {
         WNDCLASSEXW wc;
         ZeroMemory(&wc, sizeof(wc));
@@ -398,17 +402,14 @@ static void dp_show_overlay(const RECT *rc, int dim_pct) {
     if (!g_dp.overlay_hwnd) {
         g_dp.overlay_hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            DP_OVERLAY_CLASS, L"", WS_POPUP,
+            DP_OVERLAY_CLASS, L"", WS_POPUP | WS_DISABLED,
             rc->left, rc->top, w, h, NULL, NULL, GetModuleHandleW(NULL), NULL);
-    } else {
-        SetWindowPos(g_dp.overlay_hwnd, HWND_TOPMOST, rc->left, rc->top, w, h,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     if (!g_dp.overlay_hwnd) return;
 
-    alpha = (BYTE)hub_clamp_int((dim_pct * 255 + 50) / 100, 0, 215);
     SetLayeredWindowAttributes(g_dp.overlay_hwnd, 0, alpha, LWA_ALPHA);
-    ShowWindow(g_dp.overlay_hwnd, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_dp.overlay_hwnd, HWND_TOPMOST, rc->left, rc->top, w, h,
+                 SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     g_dp.using_overlay = TRUE;
 }
 
@@ -420,6 +421,30 @@ static void dp_build_identity_ramp(WORD ramp[3][256]) {
         ramp[1][i] = v;
         ramp[2][i] = v;
     }
+}
+
+static BOOL dp_try_apply_gamma(HDC hdc, double scale) {
+    WORD ramp[3][256];
+    int i, c;
+    for (c = 0; c < 3; c++) {
+        for (i = 0; i < 256; i++) {
+            double val = (double)g_dp.orig_gamma[c][i] * scale;
+            if (val < 0.0) val = 0.0;
+            if (val > 65535.0) val = 65535.0;
+            ramp[c][i] = (WORD)(val + 0.5);
+        }
+    }
+
+    if (SetDeviceGammaRamp(hdc, ramp)) {
+        WORD check[3][256];
+        ZeroMemory(check, sizeof(check));
+        if (GetDeviceGammaRamp(hdc, check)) {
+            int diff = abs((int)check[0][255] - (int)ramp[0][255]);
+            return (diff <= 1024);
+        }
+        return TRUE;
+    }
+    return FALSE;
 }
 
 void display_restore_dimmer(void) {
@@ -438,8 +463,11 @@ void display_restore_dimmer(void) {
 void display_apply_dimmer(void) {
     HubMonitorInfo mi;
     int pct;
+    double target_scale;
     HDC hdc;
-    BOOL gamma_ok = FALSE;
+    BOOL gamma_full_ok = FALSE;
+    BOOL gamma_hybrid_ok = FALSE;
+    BYTE overlay_alpha = 0;
 
     if (!g_dp.cfg || g_dp.shutting_down) return;
     pct = hub_clamp_int(g_dp.cfg->dimmer_pct, 0, 80);
@@ -454,12 +482,12 @@ void display_apply_dimmer(void) {
         return;
     }
 
-    /* Try primary: SetDeviceGammaRamp on target monitor DC */
+    target_scale = 1.0 - ((double)pct / 100.0);
+    if (target_scale < 0.20) target_scale = 0.20;
+
+    /* Hybrid dimming: pure hardware gamma first, then max safe gamma (0.52) + minimal overlay */
     hdc = CreateDCW(L"DISPLAY", mi.gdi_name, NULL, NULL);
     if (hdc) {
-        double scale;
-        WORD ramp[3][256];
-        int i, c;
         if (!g_dp.orig_gamma_valid || _wcsicmp(g_dp.orig_gamma_dev, mi.gdi_name) != 0) {
             if (g_dp.orig_gamma_valid) {
                 HDC old_dc = CreateDCW(L"DISPLAY", g_dp.orig_gamma_dev, NULL, NULL);
@@ -476,44 +504,26 @@ void display_apply_dimmer(void) {
             g_dp.orig_gamma_valid = TRUE;
         }
 
-        scale = 1.0 - ((double)pct / 100.0);
-        if (scale < 0.20) scale = 0.20;
-        for (c = 0; c < 3; c++) {
-            for (i = 0; i < 256; i++) {
-                double val = (double)g_dp.orig_gamma[c][i] * scale;
-                if (val < 0.0) val = 0.0;
-                if (val > 65535.0) val = 65535.0;
-                ramp[c][i] = (WORD)(val + 0.5);
-            }
-        }
-
-        if (SetDeviceGammaRamp(hdc, ramp)) {
-            WORD check[3][256];
-            ZeroMemory(check, sizeof(check));
-            if (GetDeviceGammaRamp(hdc, check)) {
-                int diff = abs((int)check[0][255] - (int)ramp[0][255]);
-                if (diff <= 1024) {
-                    gamma_ok = TRUE;
-                }
-            } else {
-                gamma_ok = TRUE;
-            }
+        if (dp_try_apply_gamma(hdc, target_scale)) {
+            gamma_full_ok = TRUE;
+        } else if (target_scale < 0.52 && dp_try_apply_gamma(hdc, 0.52)) {
+            int a = (int)((1.0 - (target_scale / 0.52)) * 255.0 + 0.5);
+            overlay_alpha = (BYTE)hub_clamp_int(a, 0, 190);
+            gamma_hybrid_ok = TRUE;
+        } else {
+            /* Even max safe hardware gamma failed: restore original ramp before full overlay fallback */
+            SetDeviceGammaRamp(hdc, g_dp.orig_gamma);
         }
         DeleteDC(hdc);
     }
 
-    if (gamma_ok) {
+    if (gamma_full_ok) {
         dp_destroy_overlay();
+    } else if (gamma_hybrid_ok) {
+        dp_show_overlay(&mi.rect, overlay_alpha);
     } else {
-        /* Fallback: restore ramp if changed, then activate click-through overlay on target monitor ONLY */
-        if (g_dp.orig_gamma_valid && g_dp.orig_gamma_dev[0]) {
-            HDC rdc = CreateDCW(L"DISPLAY", g_dp.orig_gamma_dev, NULL, NULL);
-            if (rdc) {
-                SetDeviceGammaRamp(rdc, g_dp.orig_gamma);
-                DeleteDC(rdc);
-            }
-        }
-        dp_show_overlay(&mi.rect, pct);
+        overlay_alpha = (BYTE)hub_clamp_int((pct * 255 + 50) / 100, 0, 215);
+        dp_show_overlay(&mi.rect, overlay_alpha);
     }
 }
 

@@ -29,7 +29,7 @@
 - **Slow Smooth Breathe**: Cosine wave with gamma 2.2 correction (`4.0–15.0 s` cycle), dimming R/G/B channels directly for smooth fades.
 - **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
 - **Screen Ambient Sync (DXGI Desktop Duplication)**: GPU-side downsampled capture with `DXGI_ERROR_ACCESS_LOST` auto-recovery, automatic GDI fallback, smoothing (`10–100%`), brightness (`10–100%`), and a white-screen brightness guard.
-- **Extra Dimmer (`Display` tab)**: Scales brightness smoothly below `0%` (`0–80%` extra dim) via `SetDeviceGammaRamp` on the target monitor with automatic click-through overlay fallback (`Ctrl+Alt+[`, `Ctrl+Alt+]`, `Ctrl+Alt+\`, or middle-click tray icon).
+- **Extra Dimmer (`Display` tab)**: Scales brightness smoothly below `0%` (`0–80%` extra dim) via hybrid hardware `SetDeviceGammaRamp` (up to ~48% hardware dim) plus a taskbar-safe click-through overlay for deeper dimming (`Ctrl+Alt+[`, `Ctrl+Alt+]`, `Ctrl+Alt+\`, or middle-click tray icon).
 - **Smart Refresh Rate (`Display` tab, `60 Hz ↔ 144 Hz`)**: Per-monitor target selection (default internal panel), `Default 60 Hz` persistence, optional `Auto-144Hz only on charger`, `Ctrl+Alt+R` manual override, Shutdown/Lockscreen/AC-debounce guards, and anti-cheat safe read-only app whitelist polling with an on-demand 4-source App Picker (Running Apps, Steam Library, Installed Shortcuts, Manual Browse).
 - **Smart Battery RGB Alerts**: Strict priority hierarchy — Priority 1 **Low Battery Auto-OFF** (reads Windows DC threshold, releases audio/DXGI, restores on AC), Priority 2 **Battery Saver Yellow Blink** and **Smart Charging Full Green Blink**.
 - **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
@@ -43,7 +43,7 @@
 - **On-Screen Display (OSD) Pill & `Poppins` Typography**: Embedded `Poppins` fonts (SIL OFL 1.1) with `Segoe UI` fallback, plus an optional lightweight bottom-center OSD pill triggered by global shortcuts showing mode, live color, and brightness before fading out after `1.5 s`.
 - **Interactive Hover States & Live Accent**: Subtle hover highlights and hand cursor across controls, with active borders and slider tracks matching the live keyboard color; paint buffers are released when minimized to tray for minimal RAM and CPU use.
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
-- **System Tray & GDI+ Dark / Light / System Theme UI**: `416px` card interface (`RGB` | `Display` | `Settings` tabs) with Per-Monitor V2 DPI awareness, Windows 11 native rounded corners, live Windows theme detection (`System` / `Dark` / `Light`), embedded `Poppins` (Regular/Medium/SemiBold) typography, dynamic live accent strokes, and automatic `rgb_key.ini` persistence next to the executable.
+- **System Tray & GDI+ Dark / Light / System Theme UI**: `416px` card interface (`RGB` | `Display` | `Settings` tabs) with Per-Monitor V2 DPI awareness (`app.manifest`), Windows 11 native rounded corners, live Windows theme detection (`System` / `Dark` / `Light`), ClearType `Poppins` (Regular/Medium/SemiBold) typography, dynamic live accent strokes, and automatic `rgb_key.ini` persistence next to the executable.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -64,7 +64,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProHub_Setup_v2.0.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Setup Installer (`Aspire7ProHub_Setup_v2.0.1.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
@@ -94,7 +94,7 @@ gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
 windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
   installer.rc -O coff -o installer.res
 gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
-  installer.c installer.res -o Aspire7ProHub_Setup_v2.0.0.exe `
+  installer.c installer.res -o Aspire7ProHub_Setup_v2.0.1.exe `
   -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
 ```
 
@@ -111,12 +111,13 @@ gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
 | `rgb_key.c` | GDI+ Flat API UI (`RGB` / `Display` / `Settings`), tray, OSD, updater, power wiring |
 | `rgb_engine.c` | Volatile EC `0x67` driver, WASAPI loopback, DXGI Desktop Duplication + GDI fallback |
 | `display_power.c` | Extra Dimmer, Smart 60/144 Hz Refresh Rate, 4-source App Picker, Smart Battery Alerts |
-| `rgb_key.rc` | Resource script for embedded `assets/app.ico` and version info |
+| `rgb_key.rc` | Resource script for embedded `assets/app.ico`, `app.manifest`, and version info |
+| `app.manifest` | Windows 11 Per-Monitor V2 DPI awareness manifest |
 | `installer.c` | Native Win32 bilingual Setup Installer & built-in uninstaller (`--uninstall`) |
-| `installer.rc` | Resource script embedding `app.ico`, `rgb_key.exe`, and `LICENSE` |
+| `installer.rc` | Resource script embedding `app.manifest`, `app.ico`, `rgb_key.exe`, `LICENSE`, and fonts |
 | `assets/logo.png` | 512×512 RGBA project logo |
 | `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
-| `assets/Poppins-*.ttf` | Embedded `Poppins` Regular & SemiBold fonts (SIL OFL 1.1) |
+| `assets/Poppins-*.ttf` | Embedded `Poppins` Regular, Medium & SemiBold fonts (SIL OFL 1.1) |
 | `test_rgb.c` | Minimal Stage 1 console verification script (breathe + EC latency test) |
 
 ---

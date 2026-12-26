@@ -29,7 +29,7 @@
 
 /* ---- Target app constants (matches rgb_key.c; preserves v1.x install/reg keys for seamless upgrade) ---- */
 #define APP_NAME           L"Aspire 7 Pro Hub"
-#define APP_VERSION        L"2.0.0"
+#define APP_VERSION        L"2.0.1"
 #define APP_PUBLISHER      L"lghtnglly"
 #define APP_WND_CLASS      L"AcerAspire7Pro_RGBKey_Wnd"
 #define APP_IDM_EXIT       106
@@ -494,8 +494,8 @@ static int perform_install(void) {
     set_startup_reg(g_st.optStartup, exePath);
     write_uninstall_reg(g_st.installDir, exePath, uninstPath, (exeSz + 1023) / 1024 + 128);
 
-    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro Hub v2.0.0 has been installed successfully.",
-                             L"Aspire 7 Pro Hub v2.0.0 telah berhasil dipasang."));
+    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro Hub v2.0.1 has been installed successfully.",
+                             L"Aspire 7 Pro Hub v2.0.1 telah berhasil dipasang."));
     return 1;
 }
 
@@ -661,7 +661,7 @@ static void paint_wizard(HWND hwnd, HDC hdcWin) {
     RECT tTitle = { pad + S(42), S(10), W - pad - S(64), S(30) };
     RECT tSub   = { pad + S(42), S(30), W - pad - S(64), S(46) };
     draw_text_rect(hdc, APP_NAME, &tTitle, g_st.fTitle, COL_TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    const wchar_t *subTxt = T(L"Setup Wizard · v2.0.0", L"Panduan Instalasi · v2.0.0");
+    const wchar_t *subTxt = T(L"Setup Wizard · v2.0.1", L"Panduan Instalasi · v2.0.1");
     draw_text_rect(hdc, subTxt, &tSub, g_st.fSmall, COL_TEXT_SEC, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     /* Step indicator */

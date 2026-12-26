@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.0.0"
+#define HUB_VERSION         L"2.0.1"
 #define HUB_VER_MAJOR       2
 #define HUB_VER_MINOR       0
-#define HUB_VER_PATCH       0
+#define HUB_VER_PATCH       1
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -75,7 +75,7 @@ extern "C" {
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_UPD_API_HOST    L"api.github.com"
 #define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.0.0"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.0.1"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
@@ -326,6 +326,7 @@ BOOL ec_available(void);
 void ec_set_thermal_mode(int thermal_mode);
 void ec_gate_on_dark(void);
 void ec_send_rgb(unsigned char r, unsigned char g, unsigned char b, int force);
+void ec_led_idle_sleep(void); /* Pure-black + brightness-0 ONLY (zero OEM/0xE0 flash) */
 void ec_led_off(void);
 void ec_get_current_rgb(unsigned char *r, unsigned char *g, unsigned char *b);
 void ec_record_fn_bright(void);

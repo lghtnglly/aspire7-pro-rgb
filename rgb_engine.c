@@ -209,7 +209,20 @@ void ec_send_rgb(unsigned char r, unsigned char g, unsigned char b, int force) {
     g_ec.has_prev = 1;
 }
 
-/* Flash-free Fn+*-safe Off: darken first, pre-load OEM color, keep master gate armed. */
+/* Idle Auto-Off / Low Battery Off: pure black + brightness 0 ONLY (ZERO OEM/0xE0 flash!). */
+void ec_led_idle_sleep(void) {
+    unsigned char rgb_zero[4] = { 0x00, 0x00, 0x00, 0xF0 };
+    unsigned char br_off[4]   = { 0x00, 0x00, 0x00, 0xF4 };
+    g_ec.cur_r = g_ec.cur_g = g_ec.cur_b = 0;
+    g_ec.has_prev = 0;
+    g_ec.high_power_since = 0;
+    g_ec.soft_dim_mult = 1.0f;
+    if (!g_ec.fn_set) return;
+    g_ec.fn_set(CMD_RGB_LIVE, rgb_zero, 4);
+    g_ec.fn_set(CMD_RGB_LIVE, br_off, 4);
+}
+
+/* Explicit Mode=Off / Exit Fn+*-safe Off: darken first, pre-load OEM color, arm gate, ensure 0xF4=0. */
 void ec_led_off(void) {
     unsigned char br_off[4]  = { 0x00, 0x00, 0x00, 0xF4 };
     unsigned char rgb_oem[4];
@@ -224,6 +237,7 @@ void ec_led_off(void) {
     g_ec.fn_set(CMD_RGB_LIVE, br_off, 4);
     g_ec.fn_set(CMD_RGB_LIVE, rgb_oem, 4);
     g_ec.fn_set(CMD_RGB_LIVE, gate_on, 4);
+    g_ec.fn_set(CMD_RGB_LIVE, br_off, 4);
 }
 
 void ec_get_current_rgb(unsigned char *r, unsigned char *g, unsigned char *b) {

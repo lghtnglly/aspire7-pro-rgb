@@ -349,6 +349,7 @@ typedef struct AppState {
     LARGE_INTEGER last_tick_qpc;
     int timer_interval;
     ULONGLONG last_kb_tick;
+    ULONGLONG idle_sleep_tick;
     int raw_input_on;
     int idle_state;
     float idle_fade;
@@ -375,17 +376,16 @@ typedef struct AppState {
     HICON header_icon;
     int tray_added;
 
-    /* GDI+ & double buffer (destroyed on hide_to_tray!) */
+    /* GDI+ (shapes only) + crisp ClearType GDI Poppins HFONTs + double buffer */
     ULONG_PTR gdip_token;
-    GpFontCollection *font_col;
     HANDLE gdi_font_handles[3];
-    GpFont *f_title;
-    GpFont *f_label;
-    GpFont *f_text;
-    GpFont *f_small;
-    GpFont *f_micro;
-    GpFont *f_osd_title;
-    GpFont *f_osd_sub;
+    HFONT f_title;
+    HFONT f_label;
+    HFONT f_text;
+    HFONT f_small;
+    HFONT f_micro;
+    HFONT f_osd_title;
+    HFONT f_osd_sub;
     GpBitmap *gp_logo;
 
     HDC bb_dc;
@@ -577,12 +577,11 @@ static void resize_window_to_state(void) {
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-/* ---------- Embedded Poppins + GDI+ Font Management ---------- */
+/* ---------- Embedded Poppins + Razor-Sharp ClearType GDI Fonts ---------- */
 
 static void load_embedded_fonts(void) {
     static const WORD kIds[3] = { IDR_FONT_REGULAR, IDR_FONT_SEMIBOLD, IDR_FONT_MEDIUM };
     int i;
-    GdipNewPrivateFontCollection(&g_app.font_col);
     for (i = 0; i < 3; i++) {
         HRSRC hr = FindResourceW(g_app.hinst, MAKEINTRESOURCEW(kIds[i]), RT_RCDATA);
         if (hr) {
@@ -591,7 +590,6 @@ static void load_embedded_fonts(void) {
             void *p = hg ? LockResource(hg) : NULL;
             if (p && sz > 0) {
                 DWORD cnt = 0;
-                if (g_app.font_col) GdipPrivateAddMemoryFont(g_app.font_col, p, (INT)sz);
                 g_app.gdi_font_handles[i] = AddFontMemResourceEx(p, sz, NULL, &cnt);
             }
         }
@@ -600,10 +598,6 @@ static void load_embedded_fonts(void) {
 
 static void unload_embedded_fonts(void) {
     int i;
-    if (g_app.font_col) {
-        GdipDeletePrivateFontCollection(&g_app.font_col);
-        g_app.font_col = NULL;
-    }
     for (i = 0; i < 3; i++) {
         if (g_app.gdi_font_handles[i]) {
             RemoveFontMemResourceEx(g_app.gdi_font_handles[i]);
@@ -612,39 +606,48 @@ static void unload_embedded_fonts(void) {
     }
 }
 
-static GpFont *make_gp_font(float px, INT style) {
-    GpFontFamily *fam = NULL;
-    GpFont *f = NULL;
-    if (g_app.font_col) {
-        if (GdipCreateFontFamilyFromName(L"Poppins", g_app.font_col, &fam) != Ok) fam = NULL;
+static HFONT make_ct_font(int px, int weight) {
+    HFONT hf = CreateFontW(-px, 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
+    if (!hf) {
+        hf = CreateFontW(-px, 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                         DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     }
-    if (!fam) GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &fam);
-    if (fam) {
-        GdipCreateFont(fam, px, style, UnitPixel, &f);
-        GdipDeleteFontFamily(fam);
-    }
-    return f;
+    return hf;
 }
 
 static void free_gp_fonts(void) {
-    if (g_app.f_title)     { GdipDeleteFont(g_app.f_title); g_app.f_title = NULL; }
-    if (g_app.f_label)     { GdipDeleteFont(g_app.f_label); g_app.f_label = NULL; }
-    if (g_app.f_text)      { GdipDeleteFont(g_app.f_text); g_app.f_text = NULL; }
-    if (g_app.f_small)     { GdipDeleteFont(g_app.f_small); g_app.f_small = NULL; }
-    if (g_app.f_micro)     { GdipDeleteFont(g_app.f_micro); g_app.f_micro = NULL; }
-    if (g_app.f_osd_title) { GdipDeleteFont(g_app.f_osd_title); g_app.f_osd_title = NULL; }
-    if (g_app.f_osd_sub)   { GdipDeleteFont(g_app.f_osd_sub); g_app.f_osd_sub = NULL; }
+    if (g_app.f_title)     { DeleteObject(g_app.f_title); g_app.f_title = NULL; }
+    if (g_app.f_label)     { DeleteObject(g_app.f_label); g_app.f_label = NULL; }
+    if (g_app.f_text)      { DeleteObject(g_app.f_text); g_app.f_text = NULL; }
+    if (g_app.f_small)     { DeleteObject(g_app.f_small); g_app.f_small = NULL; }
+    if (g_app.f_micro)     { DeleteObject(g_app.f_micro); g_app.f_micro = NULL; }
+    if (g_app.f_osd_title) { DeleteObject(g_app.f_osd_title); g_app.f_osd_title = NULL; }
+    if (g_app.f_osd_sub)   { DeleteObject(g_app.f_osd_sub); g_app.f_osd_sub = NULL; }
 }
 
 static void rebuild_gp_fonts(void) {
     free_gp_fonts();
-    g_app.f_title     = make_gp_font((float)S(15), FontStyleBold);
-    g_app.f_label     = make_gp_font((float)S(12), FontStyleBold);
-    g_app.f_text      = make_gp_font((float)S(12), FontStyleRegular);
-    g_app.f_small     = make_gp_font((float)S(11), FontStyleRegular);
-    g_app.f_micro     = make_gp_font((float)S(10), FontStyleRegular);
-    g_app.f_osd_title = make_gp_font((float)S(13), FontStyleBold);
-    g_app.f_osd_sub   = make_gp_font((float)S(11), FontStyleRegular);
+    g_app.f_title     = make_ct_font(S(16), FW_SEMIBOLD);
+    g_app.f_label     = make_ct_font(S(13), FW_SEMIBOLD);
+    g_app.f_text      = make_ct_font(S(13), FW_MEDIUM);
+    g_app.f_small     = make_ct_font(S(12), FW_NORMAL);
+    g_app.f_micro     = make_ct_font(S(11), FW_NORMAL);
+    g_app.f_osd_title = make_ct_font(S(14), FW_SEMIBOLD);
+    g_app.f_osd_sub   = make_ct_font(S(12), FW_NORMAL);
+}
+
+/* Guarantee readable contrast for dynamic RGB accent on dark or light cards. */
+static COLORREF readable_accent(COLORREF c) {
+    double r = (double)GetRValue(c) / 255.0;
+    double g = (double)GetGValue(c) / 255.0;
+    double b = (double)GetBValue(c) / 255.0;
+    double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (!g_app.is_light && lum < 0.36) return blend_col(c, RGB(255, 255, 255), 0.44f);
+    if (g_app.is_light && lum > 0.52)  return blend_col(c, RGB(17, 24, 39), 0.42f);
+    return c;
 }
 
 /* ---------- Theme Engine (System / Dark / Light) ---------- */
@@ -1449,7 +1452,8 @@ void hub_enter_low_batt_off(void) {
     audio_stop();
     ambient_stop();
     set_frame_timer(0);
-    ec_led_off();
+    ec_led_idle_sleep();
+    g_app.idle_sleep_tick = GetTickCount64();
     g_app.status_text = tr(STR_ST_LOW_BATT);
     sync_raw_input_registration();
     update_tray_icon();
@@ -1569,7 +1573,8 @@ static void on_frame_tick(void) {
                 if (g_app.idle_fade <= 0.001f) {
                     g_app.idle_fade = 0.0f;
                     g_app.idle_state = HUB_IDLE_STATE_OFF;
-                    ec_led_off();
+                    g_app.idle_sleep_tick = GetTickCount64();
+                    ec_led_idle_sleep();
                     set_frame_timer(0);
                     g_app.status_text = tr(STR_ST_IDLE);
                     trim_memory();
@@ -1701,24 +1706,21 @@ static void gp_round_rect(GpGraphics *gr, const RECT *rc, REAL r, COLORREF fill,
     GdipDeletePath(p);
 }
 
-static void gp_text(GpGraphics *gr, const WCHAR *s, const RECT *rc, GpFont *font,
-                    COLORREF col, StringAlignment ha, StringAlignment va, BOOL wrap) {
-    GpStringFormat *sf = NULL;
-    GpSolidFill *br = NULL;
-    RectF rf = { (REAL)rc->left, (REAL)rc->top, (REAL)(rc->right - rc->left), (REAL)(rc->bottom - rc->top) };
-    if (!s || !font) return;
-    GdipCreateStringFormat(wrap ? 0 : StringFormatFlagsNoWrap, LANG_NEUTRAL, &sf);
-    if (sf) {
-        GdipSetStringFormatAlign(sf, ha);
-        GdipSetStringFormatLineAlign(sf, va);
-        if (!wrap) GdipSetStringFormatTrimming(sf, StringTrimmingEllipsisCharacter);
-    }
-    GdipCreateSolidFill(argb_of(col, 255), &br);
-    if (br) {
-        GdipDrawString(gr, s, -1, font, &rf, sf, (GpBrush *)br);
-        GdipDeleteBrush((GpBrush *)br);
-    }
-    if (sf) GdipDeleteStringFormat(sf);
+/* Hybrid renderer: GDI+ antialiased shapes + Win32 ClearType Poppins text (zero jagged pixels!). */
+static void gp_text(GpGraphics *gr, HDC dc, const WCHAR *s, const RECT *rc, HFONT font,
+                    COLORREF col, UINT hfmt, UINT vfmt, BOOL wrap) {
+    RECT box;
+    HGDIOBJ old_f;
+    UINT flags = hfmt | vfmt;
+    if (!s || !font || !rc || !dc) return;
+    if (gr) GdipFlush(gr, FlushIntentionSync);
+    box = *rc;
+    flags |= wrap ? (DT_WORDBREAK | DT_EDITCONTROL) : (DT_SINGLELINE | DT_END_ELLIPSIS);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, col);
+    old_f = SelectObject(dc, font);
+    DrawTextW(dc, s, -1, &box, flags);
+    SelectObject(dc, old_f);
 }
 
 static void gp_circle(GpGraphics *gr, REAL cx, REAL cy, REAL r, COLORREF fill, COLORREF border, REAL bw) {
@@ -1732,25 +1734,27 @@ static void gp_circle(GpGraphics *gr, REAL cx, REAL cy, REAL r, COLORREF fill, C
     }
 }
 
-static void gp_pill_btn(GpGraphics *gr, const RECT *rc, const WCHAR *lbl, int active, int hov,
-                        COLORREF accent, REAL r, GpFont *font, const HubPalette *th) {
-    COLORREF fill = active ? blend_col(th->card, accent, g_app.is_light ? 0.14f : 0.16f)
+static void gp_pill_btn(GpGraphics *gr, HDC dc, const RECT *rc, const WCHAR *lbl, int active, int hov,
+                        COLORREF accent, REAL r, HFONT font, const HubPalette *th) {
+    COLORREF ra = readable_accent(accent);
+    COLORREF fill = active ? blend_col(th->card, ra, g_app.is_light ? 0.14f : 0.18f)
                            : (hov ? th->hover : th->ctrl);
-    COLORREF bdr  = active ? accent : (hov ? blend_col(th->border, th->muted, 0.35f) : th->border);
+    COLORREF bdr  = active ? ra : (hov ? blend_col(th->border, th->muted, 0.35f) : th->border);
     COLORREF tc   = active ? th->text : (hov ? th->text : th->muted);
     gp_round_rect(gr, rc, r, fill, bdr, active ? 1.5f : 1.0f);
-    gp_text(gr, lbl, rc, font, tc, StringAlignmentCenter, StringAlignmentCenter, FALSE);
+    gp_text(gr, dc, lbl, rc, font, tc, DT_CENTER, DT_VCENTER, FALSE);
 }
 
 static void gp_toggle(GpGraphics *gr, const RECT *rc, int on, COLORREF accent, int hov, const HubPalette *th) {
     REAL h = (REAL)(rc->bottom - rc->top);
-    COLORREF bg = on ? blend_col(th->card, accent, 0.25f) : (hov ? th->hover : th->ctrl);
-    COLORREF bdr = on ? accent : th->border;
+    COLORREF ra = readable_accent(accent);
+    COLORREF bg = on ? ra : (hov ? th->hover : th->ctrl);
+    COLORREF bdr = on ? ra : th->border;
     REAL thumb_r = (h - (REAL)S(6)) * 0.5f;
     REAL cy = (REAL)rc->top + h * 0.5f;
     REAL cx = on ? ((REAL)rc->right - (REAL)S(3) - thumb_r) : ((REAL)rc->left + (REAL)S(3) + thumb_r);
     gp_round_rect(gr, rc, h * 0.5f, bg, bdr, 1.0f);
-    gp_circle(gr, cx, cy, thumb_r, on ? accent : th->muted, on ? accent : th->muted, 0.0f);
+    gp_circle(gr, cx, cy, thumb_r, on ? RGB(255, 255, 255) : th->muted, on ? RGB(255, 255, 255) : th->muted, 0.0f);
 }
 
 static void gp_slider(GpGraphics *gr, const RECT *rc, int val, int mn, int mx,
@@ -1944,7 +1948,7 @@ static void compute_layout(void) {
 
 /* ---------- Painting (GDI+ Flat API) ---------- */
 
-static void paint_rgb_tab(GpGraphics *gr, int pad, int inner_w, COLORREF accent, const HubPalette *th) {
+static void paint_rgb_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COLORREF accent, const HubPalette *th) {
     int cpad = S(14), cx = pad + cpad, cw = inner_w - cpad * 2, ex = g_app.picker_open ? S(PICKER_EXTRA_H) : 0;
     int card_r = S(12), btn_r = S(8), i;
     int uses_base = (g_app.cfg.mode == HUB_MODE_STATIC || g_app.cfg.mode == HUB_MODE_BREATHE ||
@@ -1980,43 +1984,43 @@ static void paint_rgb_tab(GpGraphics *gr, int pad, int inner_w, COLORREF accent,
                 gp_round_rect(gr, &bar, (REAL)S(6), live_c, live_c, 0.0f);
             }
         }
-        gp_circle(gr, (REAL)(cx + cw - S(86)), (REAL)S(80), (REAL)S(4), is_off ? th->subtle : accent, is_off ? th->subtle : accent, 0.0f);
+        gp_circle(gr, (REAL)(cx + cw - S(86)), (REAL)S(80), (REAL)S(4), is_off ? th->subtle : readable_accent(accent), is_off ? th->subtle : readable_accent(accent), 0.0f);
         SetRect(&rc, cx + cw - S(78), S(58), cx + cw, S(102));
-        gp_text(gr, g_app.status_text ? g_app.status_text : tr(STR_ST_OFF), &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, g_app.status_text ? g_app.status_text : tr(STR_ST_OFF), &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
     }
 
     /* Card 2: Mode 3x2 grid */
     SetRect(&card, pad, S(114), pad + inner_w, S(236));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, S(121), cx + cw, S(138));
-    gp_text(gr, tr(STR_MODE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_MODE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     for (i = 0; i < 6; i++) {
-        gp_pill_btn(gr, &g_app.rc_ctrl[kModeIds[i]], tr(kModeStr[i]),
+        gp_pill_btn(gr, hdc, &g_app.rc_ctrl[kModeIds[i]], tr(kModeStr[i]),
                     g_app.cfg.mode == kModeVals[i], g_app.hover_id == kModeIds[i],
                     accent, (REAL)btn_r, g_app.f_small, th);
     }
     SetRect(&rc, cx, S(215), cx + cw, S(232));
-    gp_text(gr, hint, &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, hint, &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
 
     /* Card 3: Color */
     SetRect(&card, pad, S(248), pad + inner_w, S(320) + ex);
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, S(254), cx + S(120), S(272));
-    gp_text(gr, tr(STR_COLOR), &rc, g_app.f_label, uses_base ? th->text : th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_COLOR), &rc, g_app.f_label, uses_base ? th->text : th->muted, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&rc, cx + S(120), S(254), cx + cw - S(60), S(272));
     if (uses_base) {
         swprintf(buf, 64, L"#%02X%02X%02X", g_app.cfg.base_r, g_app.cfg.base_g, g_app.cfg.base_b);
-        gp_text(gr, buf, &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
     } else {
-        gp_text(gr, tr(STR_AUTO), &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, tr(STR_AUTO), &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
     }
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_CUSTOM], tr(STR_EDIT), g_app.picker_open, g_app.hover_id == HIT_CUSTOM, accent, (REAL)S(6), g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_CUSTOM], tr(STR_EDIT), g_app.picker_open, g_app.hover_id == HIT_CUSTOM, accent, (REAL)S(6), g_app.f_micro, th);
 
     for (i = 0; i < HUB_SLOT_COUNT; i++) {
         int id = HIT_SWATCH_0 + i, sel = (uses_base && i == g_app.cfg.active_slot), hov = (g_app.hover_id == id);
         RECT sr = g_app.rc_ctrl[id];
         if (sel) {
-            gp_round_rect(gr, &sr, (REAL)btn_r, th->card, accent, 2.0f);
+            gp_round_rect(gr, &sr, (REAL)btn_r, th->card, readable_accent(accent), 2.0f);
             InflateRect(&sr, -S(3), -S(3));
             gp_round_rect(gr, &sr, (REAL)S(5), g_app.cfg.slots[i], g_app.cfg.slots[i], 0.0f);
         } else {
@@ -2026,13 +2030,13 @@ static void paint_rgb_tab(GpGraphics *gr, int pad, int inner_w, COLORREF accent,
     if (g_app.picker_open) {
         SetRect(&rc, cx, S(315), cx + S(140), S(332));
         swprintf(buf, 64, L"%ls  %d\u00B0", tr(STR_HUE), (int)lroundf(g_app.picker_hue));
-        gp_text(gr, buf, &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
-        gp_pill_btn(gr, &g_app.rc_ctrl[HIT_RESET_SLOTS], tr(STR_RESET), 0, g_app.hover_id == HIT_RESET_SLOTS, accent, (REAL)S(6), g_app.f_micro, th);
+        gp_text(gr, hdc, buf, &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
+        gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_RESET_SLOTS], tr(STR_RESET), 0, g_app.hover_id == HIT_RESET_SLOTS, accent, (REAL)S(6), g_app.f_micro, th);
         gp_spectrum_bar(gr, &g_app.rc_ctrl[HIT_PICKER_HUE], 0, th);
         SetRect(&rc, cx, S(354), cx + cw, S(368));
-        gp_text(gr, tr(STR_SATURATION), &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, tr(STR_SATURATION), &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
         swprintf(buf, 64, L"%d%%", (int)lroundf(g_app.picker_sat * 100.0f));
-        gp_text(gr, buf, &rc, g_app.f_micro, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, buf, &rc, g_app.f_micro, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
         gp_spectrum_bar(gr, &g_app.rc_ctrl[HIT_PICKER_SAT], 1, th);
     }
 
@@ -2043,19 +2047,19 @@ static void paint_rgb_tab(GpGraphics *gr, int pad, int inner_w, COLORREF accent,
         gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     }
     if (g_app.cfg.mode == HUB_MODE_OFF) {
-        gp_text(gr, tr(STR_OFF_RESUME), &card, g_app.f_small, th->muted, StringAlignmentCenter, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, tr(STR_OFF_RESUME), &card, g_app.f_small, th->muted, DT_CENTER, DT_VCENTER, FALSE);
     } else if (g_app.cfg.mode == HUB_MODE_MUSIC) {
         SetRect(&rc, cx, S(346) + ex, cx + cw - S(156), S(370) + ex);
-        gp_text(gr, tr(STR_COLOR_MODE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
-        gp_pill_btn(gr, &g_app.rc_ctrl[HIT_MUSIC_COL_STATIC], tr(STR_STATIC_COL),
+        gp_text(gr, hdc, tr(STR_COLOR_MODE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
+        gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_MUSIC_COL_STATIC], tr(STR_STATIC_COL),
                     g_app.cfg.music_color_mode == HUB_MUSIC_COL_STATIC, g_app.hover_id == HIT_MUSIC_COL_STATIC, accent, (REAL)S(6), g_app.f_micro, th);
-        gp_pill_btn(gr, &g_app.rc_ctrl[HIT_MUSIC_COL_DYNAMIC], tr(STR_DYNAMIC_COL),
+        gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_MUSIC_COL_DYNAMIC], tr(STR_DYNAMIC_COL),
                     g_app.cfg.music_color_mode == HUB_MUSIC_COL_DYNAMIC, g_app.hover_id == HIT_MUSIC_COL_DYNAMIC, accent, (REAL)S(6), g_app.f_micro, th);
         SetRect(&rc, cx, S(388) + ex, cx + cw, S(406) + ex);
-        gp_text(gr, tr(STR_SLIDER_MUSIC), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, tr(STR_SLIDER_MUSIC), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
         swprintf(buf, 64, L"%d%%", g_app.cfg.music_sens);
-        gp_text(gr, buf, &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
-        gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_1], g_app.cfg.music_sens, 10, 100, accent,
+        gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
+        gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_1], g_app.cfg.music_sens, 10, 100, readable_accent(accent),
                   g_app.hover_id == HIT_SLIDER_1, g_app.drag_id == HIT_SLIDER_1, 1, th);
     } else {
         const WCHAR *l1 = (g_app.cfg.mode == HUB_MODE_STATIC) ? tr(STR_SLIDER_BRIGHT)
@@ -2071,18 +2075,18 @@ static void paint_rgb_tab(GpGraphics *gr, int pad, int inner_w, COLORREF accent,
         else swprintf(buf, 64, L"%d%%", v1);
 
         SetRect(&rc, cx, S(343) + ex, cx + cw, S(361) + ex);
-        gp_text(gr, l1, &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
-        gp_text(gr, buf, &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
-        gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_1], v1, mn1, mx1, accent,
+        gp_text(gr, hdc, l1, &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
+        gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
+        gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_1], v1, mn1, mx1, readable_accent(accent),
                   g_app.hover_id == HIT_SLIDER_1, g_app.drag_id == HIT_SLIDER_1, 1, th);
 
         if (g_app.cfg.mode == HUB_MODE_RAINBOW || g_app.cfg.mode == HUB_MODE_AMBIENT) {
             int bp = (g_app.cfg.mode == HUB_MODE_RAINBOW) ? g_app.cfg.rainbow_bright : g_app.cfg.ambient_bright;
             SetRect(&rc, cx, S(388) + ex, cx + cw, S(406) + ex);
-            gp_text(gr, tr(STR_SLIDER_BRIGHT), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            gp_text(gr, hdc, tr(STR_SLIDER_BRIGHT), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
             swprintf(buf, 64, L"%d%%", bp);
-            gp_text(gr, buf, &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
-            gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_2], bp, 10, 100, accent,
+            gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
+            gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_2], bp, 10, 100, readable_accent(accent),
                       g_app.hover_id == HIT_SLIDER_2, g_app.drag_id == HIT_SLIDER_2, 1, th);
         }
     }
@@ -2092,30 +2096,33 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
     int cpad = S(14), cx = pad + cpad, cw = inner_w - cpad * 2;
     int oy = S(HEADER_H) - g_app.disp_scroll_y;
     int vp_top = S(HEADER_H), vp_bot = S(WIN_H_DISPLAY - FOOTER_H);
-    int card_r = S(12), rows, list_h, card2_bot;
+    int card_r = S(12), rows, list_h, card2_bot, saved_dc;
+    COLORREF ra = readable_accent(accent);
     RECT card, rc;
     WCHAR buf[128];
     HubMonitorInfo tm;
     BOOL has_tm = display_get_target_monitor(&tm);
 
     GdipSetClipRectI(gr, 0, vp_top, S(WIN_W), vp_bot - vp_top, CombineModeReplace);
+    saved_dc = SaveDC(hdc);
+    IntersectClipRect(hdc, 0, vp_top, S(WIN_W), vp_bot);
 
     /* Card 1: Extra Dimmer */
     SetRect(&card, pad, oy + S(8), pad + inner_w, oy + S(116));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(18), cx + cw - S(50), oy + S(42));
-    gp_text(gr, tr(STR_DIMMER_TITLE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_DIMMER_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_DIMMER_TOG], g_app.cfg.dimmer_enabled, accent, g_app.hover_id == HIT_DIMMER_TOG, th);
 
     SetRect(&rc, cx, oy + S(46), cx + cw, oy + S(64));
-    gp_text(gr, tr(STR_DIMMER_LEVEL), &rc, g_app.f_small, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_DIMMER_LEVEL), &rc, g_app.f_small, th->muted, DT_LEFT, DT_VCENTER, FALSE);
     swprintf(buf, 128, L"%d%%  ·  %ls", g_app.cfg.dimmer_pct,
              display_dimmer_using_overlay() ? tr(STR_DIMMER_BACKEND_OVL) : tr(STR_DIMMER_BACKEND_GAMMA));
-    gp_text(gr, buf, &rc, g_app.f_small, th->muted, StringAlignmentFar, StringAlignmentCenter, FALSE);
-    gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_DIMMER], g_app.cfg.dimmer_pct, 0, 80, accent,
+    gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
+    gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_DIMMER], g_app.cfg.dimmer_pct, 0, 80, ra,
               g_app.hover_id == HIT_SLIDER_DIMMER, g_app.drag_id == HIT_SLIDER_DIMMER, g_app.cfg.dimmer_enabled, th);
     SetRect(&rc, cx, oy + S(92), cx + cw, oy + S(110));
-    gp_text(gr, tr(STR_DIMMER_HINT), &rc, g_app.f_micro, th->subtle, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_DIMMER_HINT), &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
 
     /* Card 2: Smart Refresh Rate + Whitelist */
     rows = g_app.cfg.whitelist_count > 0 ? g_app.cfg.whitelist_count : 1;
@@ -2125,38 +2132,38 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
 
     SetRect(&rc, cx, oy + S(136), cx + cw - S(90), oy + S(154));
-    gp_text(gr, tr(STR_RR_TITLE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_RR_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     if (has_tm) {
         swprintf(buf, 128, L"%lu Hz%ls", (unsigned long)tm.cur_hz,
                  display_is_manual_override() ? L" · M" : L"");
         SetRect(&rc, cx + cw - S(92), oy + S(136), cx + cw, oy + S(154));
-        gp_text(gr, buf, &rc, g_app.f_small, accent, StringAlignmentFar, StringAlignmentCenter, FALSE);
+        gp_text(gr, hdc, buf, &rc, g_app.f_label, ra, DT_RIGHT, DT_VCENTER, FALSE);
     }
 
     SetRect(&rc, cx, oy + S(156), cx + S(118), oy + S(182));
-    gp_text(gr, tr(STR_TARGET_MON), &rc, g_app.f_small, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_TARGET_MON), &rc, g_app.f_small, th->muted, DT_LEFT, DT_VCENTER, FALSE);
     if (has_tm) swprintf(buf, 128, L"%ls (%lu Hz)", tm.friendly, (unsigned long)tm.cur_hz);
     else wcscpy(buf, L"Default");
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_MON_SELECT], buf, 0, g_app.hover_id == HIT_MON_SELECT, accent, (REAL)S(6), g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_MON_SELECT], buf, 0, g_app.hover_id == HIT_MON_SELECT, accent, (REAL)S(6), g_app.f_micro, th);
 
     SetRect(&rc, cx, oy + S(192), cx + cw - S(50), oy + S(214));
-    gp_text(gr, tr(STR_DEFAULT_60), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_DEFAULT_60), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_DEF60], g_app.cfg.default_60hz, accent, g_app.hover_id == HIT_TOGGLE_DEF60, th);
 
     SetRect(&rc, cx, oy + S(224), cx + cw - S(50), oy + S(246));
-    gp_text(gr, tr(STR_AC_ONLY_144), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_AC_ONLY_144), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_AC144], g_app.cfg.auto_144_ac_only, accent, g_app.hover_id == HIT_TOGGLE_AC144, th);
 
     SetRect(&rc, cx, oy + S(254), cx + cw - S(112), oy + S(278));
     swprintf(buf, 128, L"144 Hz Apps (%d)", g_app.cfg.whitelist_count);
-    gp_text(gr, buf, &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_ADD_APP], tr(STR_ADD_APP), 1, g_app.hover_id == HIT_ADD_APP, accent, (REAL)S(6), g_app.f_micro, th);
+    gp_text(gr, hdc, buf, &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_ADD_APP], tr(STR_ADD_APP), 1, g_app.hover_id == HIT_ADD_APP, accent, (REAL)S(6), g_app.f_micro, th);
 
     {
         RECT box = { cx, oy + S(284), cx + cw, oy + S(284) + list_h };
         gp_round_rect(gr, &box, (REAL)S(8), th->canvas, th->border, 1.0f);
         if (g_app.cfg.whitelist_count == 0) {
-            gp_text(gr, tr(STR_WHITELIST_EMPTY), &box, g_app.f_micro, th->subtle, StringAlignmentCenter, StringAlignmentCenter, FALSE);
+            gp_text(gr, hdc, tr(STR_WHITELIST_EMPTY), &box, g_app.f_micro, th->subtle, DT_CENTER, DT_VCENTER, FALSE);
         } else {
             for (int i = 0; i < g_app.cfg.whitelist_count; i++) {
                 int ry = box.top + S(8) + i * S(32);
@@ -2168,16 +2175,17 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
                         DrawIconEx(hdc, rr.left, ry + S(6), g_app.wl_icons[i], S(16), S(16), 0, NULL, DI_NORMAL);
                     }
                     rr.left += S(24);
-                    gp_text(gr, g_app.cfg.whitelist[i].display_name, &rr, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+                    gp_text(gr, hdc, g_app.cfg.whitelist[i].display_name, &rr, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
                     if (xr.right > xr.left)
-                        gp_pill_btn(gr, &xr, L"\u00D7", 0, g_app.hover_id == (HIT_WL_DEL_BASE + i), RGB(220, 90, 90), (REAL)S(6), g_app.f_small, th);
+                        gp_pill_btn(gr, hdc, &xr, L"\u00D7", 0, g_app.hover_id == (HIT_WL_DEL_BASE + i), RGB(220, 90, 90), (REAL)S(6), g_app.f_small, th);
                 }
             }
         }
     }
 
     SetRect(&rc, cx, card2_bot - S(22), cx + cw, card2_bot - S(4));
-    gp_text(gr, tr(STR_RR_HINT), &rc, g_app.f_micro, th->subtle, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_RR_HINT), &rc, g_app.f_micro, th->subtle, DT_LEFT, DT_VCENTER, FALSE);
+    RestoreDC(hdc, saved_dc);
     GdipResetClip(gr);
 }
 
@@ -2192,106 +2200,108 @@ static int idle_stop_index(int sec) {
     return best;
 }
 
-static void paint_settings_tab(GpGraphics *gr, int pad, int inner_w, COLORREF accent, const HubPalette *th) {
+static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COLORREF accent, const HubPalette *th) {
     int cpad = S(14), cx = pad + cpad, cw = inner_w - cpad * 2;
     int oy = S(HEADER_H) - g_app.scroll_y;
     int vp_top = S(HEADER_H), vp_bot = S(WIN_H_SETTINGS - FOOTER_H);
-    int card_r = S(12), btn_r = S(7), idle_on = (g_app.cfg.idle_mode != HUB_IDLE_DISABLED);
+    int card_r = S(12), btn_r = S(7), idle_on = (g_app.cfg.idle_mode != HUB_IDLE_DISABLED), saved_dc;
     RECT card, rc;
     WCHAR buf[96];
 
     GdipSetClipRectI(gr, 0, vp_top, S(WIN_W), vp_bot - vp_top, CombineModeReplace);
+    saved_dc = SaveDC(hdc);
+    IntersectClipRect(hdc, 0, vp_top, S(WIN_W), vp_bot);
 
     /* Card 1: Appearance */
     SetRect(&card, pad, oy + S(8), pad + inner_w, oy + S(108));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(14), cx + cw, oy + S(32));
-    gp_text(gr, tr(STR_APPEARANCE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_APPEARANCE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&rc, cx, oy + S(38), cx + S(100), oy + S(64));
-    gp_text(gr, tr(STR_THEME), &rc, g_app.f_small, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_THEME_SYS],   tr(STR_THEME_SYS),   g_app.cfg.theme_mode == 0, g_app.hover_id == HIT_THEME_SYS,   accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_THEME_DARK],  tr(STR_THEME_DARK),  g_app.cfg.theme_mode == 1, g_app.hover_id == HIT_THEME_DARK,  accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_THEME_LIGHT], tr(STR_THEME_LIGHT), g_app.cfg.theme_mode == 2, g_app.hover_id == HIT_THEME_LIGHT, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_text(gr, hdc, tr(STR_THEME), &rc, g_app.f_small, th->muted, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_THEME_SYS],   tr(STR_THEME_SYS),   g_app.cfg.theme_mode == 0, g_app.hover_id == HIT_THEME_SYS,   accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_THEME_DARK],  tr(STR_THEME_DARK),  g_app.cfg.theme_mode == 1, g_app.hover_id == HIT_THEME_DARK,  accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_THEME_LIGHT], tr(STR_THEME_LIGHT), g_app.cfg.theme_mode == 2, g_app.hover_id == HIT_THEME_LIGHT, accent, (REAL)btn_r, g_app.f_micro, th);
     SetRect(&rc, cx, oy + S(72), cx + S(100), oy + S(98));
-    gp_text(gr, tr(STR_LANGUAGE), &rc, g_app.f_small, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_LANG_EN], L"English",   g_app.cfg.lang == 0, g_app.hover_id == HIT_LANG_EN, accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_LANG_ID], L"Indonesia", g_app.cfg.lang == 1, g_app.hover_id == HIT_LANG_ID, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_text(gr, hdc, tr(STR_LANGUAGE), &rc, g_app.f_small, th->muted, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_LANG_EN], L"English",   g_app.cfg.lang == 0, g_app.hover_id == HIT_LANG_EN, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_LANG_ID], L"Indonesia", g_app.cfg.lang == 1, g_app.hover_id == HIT_LANG_ID, accent, (REAL)btn_r, g_app.f_micro, th);
 
     /* Card 2: Behavior + Idle + Thermal */
     SetRect(&card, pad, oy + S(120), pad + inner_w, oy + S(452));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(126), cx + cw, oy + S(144));
-    gp_text(gr, tr(STR_BEHAVIOR), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_BEHAVIOR), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
 
     SetRect(&rc, cx, oy + S(148), cx + cw - S(50), oy + S(170));
-    gp_text(gr, tr(STR_STARTUP), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_STARTUP), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_STARTUP], g_app.startup_enabled, accent, g_app.hover_id == HIT_TOGGLE_STARTUP, th);
     SetRect(&rc, cx, oy + S(178), cx + cw - S(50), oy + S(200));
-    gp_text(gr, tr(STR_RESTORE_SLEEP), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_RESTORE_SLEEP), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_RESTORE], g_app.cfg.restore_after_sleep, accent, g_app.hover_id == HIT_TOGGLE_RESTORE, th);
     SetRect(&rc, cx, oy + S(208), cx + cw - S(50), oy + S(230));
-    gp_text(gr, tr(STR_CLOSE_TRAY), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_CLOSE_TRAY), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_CLOSETRAY], g_app.cfg.close_to_tray, accent, g_app.hover_id == HIT_TOGGLE_CLOSETRAY, th);
     SetRect(&rc, cx, oy + S(238), cx + cw - S(50), oy + S(260));
-    gp_text(gr, tr(STR_OSD), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_OSD), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_OSD], g_app.cfg.show_osd, accent, g_app.hover_id == HIT_TOGGLE_OSD, th);
 
     SetRect(&rc, cx, oy + S(268), cx + cw, oy + S(286));
-    gp_text(gr, tr(STR_IDLE_TITLE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_IDLE_DIS], tr(STR_IDLE_DIS), g_app.cfg.idle_mode == 0, g_app.hover_id == HIT_IDLE_DIS, accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_IDLE_DIM], tr(STR_IDLE_DIM), g_app.cfg.idle_mode == 1, g_app.hover_id == HIT_IDLE_DIM, accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_IDLE_OFF], tr(STR_IDLE_OFF), g_app.cfg.idle_mode == 2, g_app.hover_id == HIT_IDLE_OFF, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_text(gr, hdc, tr(STR_IDLE_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_IDLE_DIS], tr(STR_IDLE_DIS), g_app.cfg.idle_mode == 0, g_app.hover_id == HIT_IDLE_DIS, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_IDLE_DIM], tr(STR_IDLE_DIM), g_app.cfg.idle_mode == 1, g_app.hover_id == HIT_IDLE_DIM, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_IDLE_OFF], tr(STR_IDLE_OFF), g_app.cfg.idle_mode == 2, g_app.hover_id == HIT_IDLE_OFF, accent, (REAL)btn_r, g_app.f_micro, th);
 
     SetRect(&rc, cx, oy + S(322), cx + cw - S(112), oy + S(344));
-    gp_text(gr, tr(STR_WAIT_TIME), &rc, g_app.f_small, idle_on ? th->muted : th->subtle, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_IDLE_MINUS], L"-", 0, g_app.hover_id == HIT_IDLE_MINUS, accent, (REAL)S(6), g_app.f_small, th);
+    gp_text(gr, hdc, tr(STR_WAIT_TIME), &rc, g_app.f_small, idle_on ? th->muted : th->subtle, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_IDLE_MINUS], L"-", 0, g_app.hover_id == HIT_IDLE_MINUS, accent, (REAL)S(6), g_app.f_small, th);
     format_idle_sec(g_app.cfg.idle_sec, buf, 96);
     SetRect(&rc, cx + cw - S(80), oy + S(322), cx + cw - S(24), oy + S(344));
-    gp_text(gr, buf, &rc, g_app.f_small, idle_on ? th->text : th->subtle, StringAlignmentCenter, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_IDLE_PLUS], L"+", 0, g_app.hover_id == HIT_IDLE_PLUS, accent, (REAL)S(6), g_app.f_small, th);
-    gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_IDLE], idle_stop_index(g_app.cfg.idle_sec), 0, IDLE_STOP_COUNT - 1, accent,
+    gp_text(gr, hdc, buf, &rc, g_app.f_small, idle_on ? th->text : th->subtle, DT_CENTER, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_IDLE_PLUS], L"+", 0, g_app.hover_id == HIT_IDLE_PLUS, accent, (REAL)S(6), g_app.f_small, th);
+    gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_IDLE], idle_stop_index(g_app.cfg.idle_sec), 0, IDLE_STOP_COUNT - 1, readable_accent(accent),
               g_app.hover_id == HIT_SLIDER_IDLE, g_app.drag_id == HIT_SLIDER_IDLE, idle_on, th);
 
     SetRect(&rc, cx, oy + S(378), cx + cw, oy + S(396));
-    gp_text(gr, tr(STR_THERMAL_TITLE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_THERMAL_ECO],  tr(STR_THERMAL_ECO),  g_app.cfg.thermal_mode == 0, g_app.hover_id == HIT_THERMAL_ECO,  accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_THERMAL_BAL],  tr(STR_THERMAL_BAL),  g_app.cfg.thermal_mode == 1, g_app.hover_id == HIT_THERMAL_BAL,  accent, (REAL)btn_r, g_app.f_micro, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_THERMAL_FULL], tr(STR_THERMAL_FULL), g_app.cfg.thermal_mode == 2, g_app.hover_id == HIT_THERMAL_FULL, accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_text(gr, hdc, tr(STR_THERMAL_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_THERMAL_ECO],  tr(STR_THERMAL_ECO),  g_app.cfg.thermal_mode == 0, g_app.hover_id == HIT_THERMAL_ECO,  accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_THERMAL_BAL],  tr(STR_THERMAL_BAL),  g_app.cfg.thermal_mode == 1, g_app.hover_id == HIT_THERMAL_BAL,  accent, (REAL)btn_r, g_app.f_micro, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_THERMAL_FULL], tr(STR_THERMAL_FULL), g_app.cfg.thermal_mode == 2, g_app.hover_id == HIT_THERMAL_FULL, accent, (REAL)btn_r, g_app.f_micro, th);
     SetRect(&rc, cx, oy + S(430), cx + cw, oy + S(448));
-    gp_text(gr, g_app.cfg.thermal_mode == 0 ? tr(STR_THERMAL_DESC_ECO)
+    gp_text(gr, hdc, g_app.cfg.thermal_mode == 0 ? tr(STR_THERMAL_DESC_ECO)
               : g_app.cfg.thermal_mode == 2 ? tr(STR_THERMAL_DESC_FULL) : tr(STR_THERMAL_DESC_BAL),
-            &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
 
     /* Card 3: Smart Battery Alerts */
     SetRect(&card, pad, oy + S(464), pad + inner_w, oy + S(606));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(469), cx + cw, oy + S(487));
-    gp_text(gr, tr(STR_BATT_TITLE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_BATT_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&rc, cx, oy + S(490), cx + cw - S(50), oy + S(512));
-    gp_text(gr, tr(STR_LOW_BATT_OFF), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_LOW_BATT_OFF), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_LOWBATT], g_app.cfg.low_batt_auto_off, accent, g_app.hover_id == HIT_TOGGLE_LOWBATT, th);
 
     SetRect(&rc, cx, oy + S(518), cx + cw - S(112), oy + S(540));
-    gp_text(gr, tr(STR_LOW_BATT_THRESH), &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_LOWBATT_MINUS], L"-", 0, g_app.hover_id == HIT_LOWBATT_MINUS, accent, (REAL)S(6), g_app.f_small, th);
+    gp_text(gr, hdc, tr(STR_LOW_BATT_THRESH), &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_LOWBATT_MINUS], L"-", 0, g_app.hover_id == HIT_LOWBATT_MINUS, accent, (REAL)S(6), g_app.f_small, th);
     swprintf(buf, 96, L"%d%%", display_power_get_battery_threshold());
     SetRect(&rc, cx + cw - S(80), oy + S(518), cx + cw - S(24), oy + S(540));
-    gp_text(gr, buf, &rc, g_app.f_small, th->text, StringAlignmentCenter, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_LOWBATT_PLUS], L"+", 0, g_app.hover_id == HIT_LOWBATT_PLUS, accent, (REAL)S(6), g_app.f_small, th);
+    gp_text(gr, hdc, buf, &rc, g_app.f_small, th->text, DT_CENTER, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_LOWBATT_PLUS], L"+", 0, g_app.hover_id == HIT_LOWBATT_PLUS, accent, (REAL)S(6), g_app.f_small, th);
 
     SetRect(&rc, cx, oy + S(546), cx + cw - S(50), oy + S(568));
-    gp_text(gr, tr(STR_SAVER_BLINK), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_SAVER_BLINK), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_SAVER_BLINK], g_app.cfg.saver_yellow_blink, accent, g_app.hover_id == HIT_TOGGLE_SAVER_BLINK, th);
     SetRect(&rc, cx, oy + S(576), cx + cw - S(50), oy + S(598));
-    gp_text(gr, tr(STR_FULL_BLINK), &rc, g_app.f_small, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_FULL_BLINK), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_FULL_BLINK], g_app.cfg.full_green_blink, accent, g_app.hover_id == HIT_TOGGLE_FULL_BLINK, th);
 
     /* Card 4: Keyboard Shortcuts + Card 5: Updates */
     SetRect(&card, pad, oy + S(616), pad + inner_w, oy + S(748));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(620), cx + cw - S(112), oy + S(642));
-    gp_text(gr, tr(STR_HOTKEYS_TITLE), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_HK_RESET], tr(STR_RESET), 0, g_app.hover_id == HIT_HK_RESET, accent, (REAL)S(6), g_app.f_micro, th);
+    gp_text(gr, hdc, tr(STR_HOTKEYS_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_HK_RESET], tr(STR_RESET), 0, g_app.hover_id == HIT_HK_RESET, accent, (REAL)S(6), g_app.f_micro, th);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], g_app.cfg.hotkey_enabled, accent, g_app.hover_id == HIT_TOGGLE_HOTKEY, th);
     {
         const WCHAR *rl[4] = { tr(STR_HK_BRIGHT), tr(STR_HK_COLOR), tr(STR_HK_MODE), tr(STR_HK_OFF) };
@@ -2299,29 +2309,30 @@ static void paint_settings_tab(GpGraphics *gr, int pad, int inner_w, COLORREF ac
         int ri;
         for (ri = 0; ri < 4; ri++) {
             SetRect(&rc, cx, oy + S(ry[ri]), cx + S(80), oy + S(ry[ri] + 20));
-            gp_text(gr, rl[ri], &rc, g_app.f_micro, g_app.cfg.hotkey_enabled ? th->muted : th->subtle, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            gp_text(gr, hdc, rl[ri], &rc, g_app.f_micro, g_app.cfg.hotkey_enabled ? th->muted : th->subtle, DT_LEFT, DT_VCENTER, FALSE);
         }
         for (int i = 0; i < HUB_HK_COUNT; i++) {
             int hid = HIT_HK_0 + i, rec = (g_app.recording_hk == i), hov = (g_app.hover_id == hid);
             int conf = (g_app.cfg.hotkey_enabled && g_app.recording_hk < 0 && !g_app.hk_ok[i]);
-            COLORREF f = rec ? blend_col(th->card, accent, 0.16f) : (hov ? th->hover : th->ctrl);
-            COLORREF b = rec ? accent : (conf ? RGB(220, 148, 86) : th->border);
+            COLORREF f = rec ? blend_col(th->card, readable_accent(accent), 0.16f) : (hov ? th->hover : th->ctrl);
+            COLORREF b = rec ? readable_accent(accent) : (conf ? RGB(220, 148, 86) : th->border);
             WCHAR kt[64];
             if (rec) wcsncpy(kt, tr(STR_HK_PRESS), 63); else format_hotkey(&g_app.cfg.hk[i], kt, 64);
             gp_round_rect(gr, &g_app.rc_ctrl[hid], (REAL)S(6), f, b, 1.0f);
-            gp_text(gr, kt, &g_app.rc_ctrl[hid], g_app.f_micro,
+            gp_text(gr, hdc, kt, &g_app.rc_ctrl[hid], g_app.f_micro,
                     rec ? th->text : (conf ? RGB(220, 148, 86) : (g_app.cfg.hotkey_enabled ? th->text : th->subtle)),
-                    StringAlignmentCenter, StringAlignmentCenter, FALSE);
+                    DT_CENTER, DT_VCENTER, FALSE);
         }
     }
 
     SetRect(&card, pad, oy + S(752), pad + inner_w, oy + S(788));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(758), cx + cw - S(130), oy + S(780));
-    gp_text(gr, g_app.upd.status_msg[0] ? g_app.upd.status_msg : tr(STR_UPDATES), &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_CHECK_UPDATE], tr(STR_CHECK_NOW), 0, g_app.hover_id == HIT_CHECK_UPDATE, accent, (REAL)S(6), g_app.f_micro, th);
+    gp_text(gr, hdc, g_app.upd.status_msg[0] ? g_app.upd.status_msg : tr(STR_UPDATES), &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_CHECK_UPDATE], tr(STR_CHECK_NOW), 0, g_app.hover_id == HIT_CHECK_UPDATE, accent, (REAL)S(6), g_app.f_micro, th);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], g_app.cfg.auto_update, accent, g_app.hover_id == HIT_TOGGLE_AUTOUPD, th);
 
+    RestoreDC(hdc, saved_dc);
     GdipResetClip(gr);
 
     /* Subtle scroll thumb */
@@ -2337,25 +2348,25 @@ static void paint_settings_tab(GpGraphics *gr, int pad, int inner_w, COLORREF ac
     }
 }
 
-static void paint_update_modal(GpGraphics *gr, COLORREF accent, const HubPalette *th) {
+static void paint_update_modal(GpGraphics *gr, HDC hdc, COLORREF accent, const HubPalette *th) {
     int pad = S(16), inner_w = S(WIN_W) - pad * 2, cpad = S(16);
     int cx = pad + cpad, cw = inner_w - cpad * 2;
     RECT card = { pad, S(24), pad + inner_w, S(456) }, rc, box, txt;
     WCHAR title[64];
-    gp_round_rect(gr, &card, (REAL)S(12), th->card, accent, 2.0f);
+    gp_round_rect(gr, &card, (REAL)S(12), th->card, readable_accent(accent), 2.0f);
     swprintf(title, 64, tr(STR_UPD_AVAIL_FMT), g_app.upd.version);
     SetRect(&rc, cx, S(40), cx + cw, S(68));
-    gp_text(gr, title, &rc, g_app.f_title, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, title, &rc, g_app.f_title, th->text, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&rc, cx, S(68), cx + cw, S(86));
-    gp_text(gr, tr(STR_UPD_CUR_FMT), &rc, g_app.f_micro, th->muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_UPD_CUR_FMT), &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&rc, cx, S(98), cx + cw, S(118));
-    gp_text(gr, tr(STR_UPD_WHATS_NEW), &rc, g_app.f_label, th->text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+    gp_text(gr, hdc, tr(STR_UPD_WHATS_NEW), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&box, cx, S(124), cx + cw, S(396));
     SetRect(&txt, cx + S(12), S(134), cx + cw - S(12), S(386));
     gp_round_rect(gr, &box, (REAL)S(8), th->canvas, th->border, 1.0f);
-    gp_text(gr, g_app.upd.notes[0] ? g_app.upd.notes : tr(STR_UPD_NOTES_FALLBACK), &txt, g_app.f_small, th->muted, StringAlignmentNear, StringAlignmentNear, TRUE);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_UPD_LATER], tr(STR_UPD_LATER), 0, g_app.hover_id == HIT_UPD_LATER, accent, (REAL)S(8), g_app.f_text, th);
-    gp_pill_btn(gr, &g_app.rc_ctrl[HIT_UPD_NOW], g_app.upd.status == UPD_DOWNLOAD ? tr(STR_UPD_DOWNLOADING) : tr(STR_UPD_NOW),
+    gp_text(gr, hdc, g_app.upd.notes[0] ? g_app.upd.notes : tr(STR_UPD_NOTES_FALLBACK), &txt, g_app.f_small, th->muted, DT_LEFT, DT_TOP, TRUE);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_UPD_LATER], tr(STR_UPD_LATER), 0, g_app.hover_id == HIT_UPD_LATER, accent, (REAL)S(8), g_app.f_text, th);
+    gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_UPD_NOW], g_app.upd.status == UPD_DOWNLOAD ? tr(STR_UPD_DOWNLOADING) : tr(STR_UPD_NOW),
                 1, g_app.hover_id == HIT_UPD_NOW, accent, (REAL)S(8), g_app.f_text, th);
 }
 
@@ -2383,7 +2394,6 @@ static void paint_window(HDC hdc) {
     hub_get_palette(&th);
     if (GdipCreateFromHDC(g_app.bb_dc, &gr) != Ok || !gr) return;
     GdipSetSmoothingMode(gr, SmoothingModeAntiAlias);
-    GdipSetTextRenderingHint(gr, TextRenderingHintAntiAliasGridFit);
 
     GdipCreateSolidFill(argb_of(th.canvas, 255), &bg_br);
     if (bg_br) {
@@ -2392,7 +2402,7 @@ static void paint_window(HDC hdc) {
     }
 
     if (g_app.upd.show_modal) {
-        paint_update_modal(gr, accent, &th);
+        paint_update_modal(gr, g_app.bb_dc, accent, &th);
     } else {
         /* Header: a7 icon + Aspire 7 Pro Hub + 3-tab segmented pill */
         if (g_app.gp_logo) {
@@ -2402,21 +2412,21 @@ static void paint_window(HDC hdc) {
             DrawIconEx(g_app.bb_dc, pad, S(15), g_app.header_icon, S(24), S(24), 0, NULL, DI_NORMAL);
         }
         SetRect(&rc, pad + S(32), S(12), S(WIN_W) - pad - S(204), S(42));
-        gp_text(gr, HUB_APP_NAME, &rc, g_app.f_title, th.text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+        gp_text(gr, g_app.bb_dc, HUB_APP_NAME, &rc, g_app.f_title, th.text, DT_LEFT, DT_VCENTER, FALSE);
 
         SetRect(&tab_bg, S(WIN_W) - pad - S(198), S(12), S(WIN_W) - pad, S(42));
         gp_round_rect(gr, &tab_bg, (REAL)S(15), th.ctrl, th.border, 1.0f);
         {
             int act_hit = (g_app.tab == HUB_TAB_RGB) ? HIT_TAB_RGB : (g_app.tab == HUB_TAB_DISPLAY) ? HIT_TAB_DISPLAY : HIT_TAB_SETTINGS;
-            gp_round_rect(gr, &g_app.rc_ctrl[act_hit], (REAL)S(13), th.card, accent, 1.2f);
+            gp_round_rect(gr, &g_app.rc_ctrl[act_hit], (REAL)S(13), th.card, readable_accent(accent), 1.4f);
         }
-        gp_text(gr, tr(STR_TAB_RGB),      &g_app.rc_ctrl[HIT_TAB_RGB],      g_app.f_micro, g_app.tab == HUB_TAB_RGB ? th.text : th.muted, StringAlignmentCenter, StringAlignmentCenter, FALSE);
-        gp_text(gr, tr(STR_TAB_DISPLAY),  &g_app.rc_ctrl[HIT_TAB_DISPLAY],  g_app.f_micro, g_app.tab == HUB_TAB_DISPLAY ? th.text : th.muted, StringAlignmentCenter, StringAlignmentCenter, FALSE);
-        gp_text(gr, tr(STR_TAB_SETTINGS), &g_app.rc_ctrl[HIT_TAB_SETTINGS], g_app.f_micro, g_app.tab == HUB_TAB_SETTINGS ? th.text : th.muted, StringAlignmentCenter, StringAlignmentCenter, FALSE);
+        gp_text(gr, g_app.bb_dc, tr(STR_TAB_RGB),      &g_app.rc_ctrl[HIT_TAB_RGB],      g_app.f_micro, g_app.tab == HUB_TAB_RGB ? th.text : th.muted, DT_CENTER, DT_VCENTER, FALSE);
+        gp_text(gr, g_app.bb_dc, tr(STR_TAB_DISPLAY),  &g_app.rc_ctrl[HIT_TAB_DISPLAY],  g_app.f_micro, g_app.tab == HUB_TAB_DISPLAY ? th.text : th.muted, DT_CENTER, DT_VCENTER, FALSE);
+        gp_text(gr, g_app.bb_dc, tr(STR_TAB_SETTINGS), &g_app.rc_ctrl[HIT_TAB_SETTINGS], g_app.f_micro, g_app.tab == HUB_TAB_SETTINGS ? th.text : th.muted, DT_CENTER, DT_VCENTER, FALSE);
 
-        if (g_app.tab == HUB_TAB_RGB) paint_rgb_tab(gr, pad, inner_w, accent, &th);
+        if (g_app.tab == HUB_TAB_RGB) paint_rgb_tab(gr, g_app.bb_dc, pad, inner_w, accent, &th);
         else if (g_app.tab == HUB_TAB_DISPLAY) paint_display_tab(gr, g_app.bb_dc, pad, inner_w, accent, &th);
-        else paint_settings_tab(gr, pad, inner_w, accent, &th);
+        else paint_settings_tab(gr, g_app.bb_dc, pad, inner_w, accent, &th);
 
         /* Footer */
         GdipCreatePen1(argb_of(th.border, 255), 1.0f, UnitPixel, &pen);
@@ -2426,11 +2436,11 @@ static void paint_window(HDC hdc) {
         }
         SetRect(&rc, pad, wh - S(FOOTER_H), S(WIN_W) - pad - S(66), wh);
         if (g_app.tab == HUB_TAB_SETTINGS)
-            gp_text(gr, HUB_APP_NAME L" v" HUB_VERSION L"  ·  " HUB_AUTHOR, &rc, g_app.f_micro, th.muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            gp_text(gr, g_app.bb_dc, HUB_APP_NAME L" v" HUB_VERSION L"  ·  " HUB_AUTHOR, &rc, g_app.f_micro, th.muted, DT_LEFT, DT_VCENTER, FALSE);
         else
-            gp_text(gr, tr(STR_FOOTER_TRAY), &rc, g_app.f_micro, th.muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            gp_text(gr, g_app.bb_dc, tr(STR_FOOTER_TRAY), &rc, g_app.f_micro, th.muted, DT_LEFT, DT_VCENTER, FALSE);
 
-        gp_pill_btn(gr, &g_app.rc_ctrl[HIT_EXIT], tr(STR_EXIT), 0, g_app.hover_id == HIT_EXIT, RGB(220, 90, 90), (REAL)S(7), g_app.f_micro, &th);
+        gp_pill_btn(gr, g_app.bb_dc, &g_app.rc_ctrl[HIT_EXIT], tr(STR_EXIT), 0, g_app.hover_id == HIT_EXIT, RGB(220, 90, 90), (REAL)S(7), g_app.f_micro, &th);
     }
 
     GdipDeleteGraphics(gr);
@@ -2465,13 +2475,12 @@ static LRESULT CALLBACK osd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         hub_get_palette(&th);
         if (GdipCreateFromHDC(hdc, &gr) == Ok && gr) {
             GdipSetSmoothingMode(gr, SmoothingModeAntiAlias);
-            GdipSetTextRenderingHint(gr, TextRenderingHintAntiAliasGridFit);
             gp_round_rect(gr, &rc, (REAL)S(12), th.card, th.border, 1.0f);
-            gp_circle(gr, (REAL)S(24), (REAL)(rc.bottom / 2), (REAL)S(7), g_app.osd_accent, g_app.osd_accent, 0.0f);
+            gp_circle(gr, (REAL)S(24), (REAL)(rc.bottom / 2), (REAL)S(7), readable_accent(g_app.osd_accent), readable_accent(g_app.osd_accent), 0.0f);
             SetRect(&trc, S(42), S(10), rc.right - S(16), S(32));
-            gp_text(gr, g_app.osd_title, &trc, g_app.f_osd_title, th.text, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            gp_text(gr, hdc, g_app.osd_title, &trc, g_app.f_osd_title, th.text, DT_LEFT, DT_VCENTER, FALSE);
             SetRect(&trc, S(42), S(32), rc.right - S(16), rc.bottom - S(10));
-            gp_text(gr, g_app.osd_sub, &trc, g_app.f_osd_sub, th.muted, StringAlignmentNear, StringAlignmentCenter, FALSE);
+            gp_text(gr, hdc, g_app.osd_sub, &trc, g_app.f_osd_sub, th.muted, DT_LEFT, DT_VCENTER, FALSE);
             GdipDeleteGraphics(gr);
         }
         EndPaint(hwnd, &ps);
@@ -3052,16 +3061,28 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_INPUT:
         if (!g_app.low_batt_off && mode_uses_idle(g_app.cfg.mode) && g_app.cfg.idle_mode != HUB_IDLE_DISABLED) {
-            g_app.last_kb_tick = GetTickCount64();
-            if (g_app.idle_state == HUB_IDLE_STATE_OFF) {
-                g_app.idle_state = HUB_IDLE_STATE_ACTIVE;
-                g_app.wake_fade = 0.0f;
-                g_app.idle_fade = 1.0f;
-                QueryPerformanceCounter(&g_app.last_tick_qpc);
-                if (g_app.cfg.mode == HUB_MODE_BREATHE) QueryPerformanceCounter(&g_app.anim_start);
-                ec_gate_on_dark();
-                set_frame_timer(HUB_FRAME_MS);
-                on_frame_tick();
+            /* Wake ONLY on key-DOWN press (never key-UP release), zero keylogging! */
+            UINT dwSize = sizeof(RAWINPUT);
+            RAWINPUT raw;
+            if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &raw, &dwSize, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
+                raw.header.dwType == RIM_TYPEKEYBOARD &&
+                (raw.data.keyboard.Flags & RI_KEY_BREAK) == 0) {
+                ULONGLONG now_in = GetTickCount64();
+                if (g_app.idle_state == HUB_IDLE_STATE_OFF) {
+                    if ((now_in - g_app.idle_sleep_tick) >= 350ULL) {
+                        g_app.last_kb_tick = now_in;
+                        g_app.idle_state = HUB_IDLE_STATE_ACTIVE;
+                        g_app.wake_fade = 0.0f;
+                        g_app.idle_fade = 1.0f;
+                        QueryPerformanceCounter(&g_app.last_tick_qpc);
+                        if (g_app.cfg.mode == HUB_MODE_BREATHE) QueryPerformanceCounter(&g_app.anim_start);
+                        ec_gate_on_dark();
+                        set_frame_timer(HUB_FRAME_MS);
+                        on_frame_tick();
+                    }
+                } else {
+                    g_app.last_kb_tick = now_in;
+                }
             }
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
