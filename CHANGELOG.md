@@ -2,6 +2,23 @@
 
 All notable changes to **Aspire 7 Pro RGB** are documented in this file.
 
+## [v2.0.0] - 2026-12-26
+
+### Added
+- **Rebranded to Aspire 7 Pro Hub (`v2.0.0`)** with an all-new original geometric `a7` lime-green monogram icon (`assets/logo.png`, `assets/app.ico`) and embedded `Poppins-Medium.ttf` typography.
+- **Modular C11 architecture**: split into `hub.h`, `rgb_engine.c`, `display_power.c`, and `rgb_key.c`, compiled into the single lightweight executable `rgb_key.exe` for seamless `v1.x → v2.0.0` auto-updates.
+- **GDI+ Flat API UI (`RGB` | `Display` | `Settings`)** with Per-Monitor V2 DPI awareness (`WM_DPICHANGED`), Windows 11 native rounded corners, live `System` / `Dark` / `Light` theme sync, on-demand repaints, and dynamic live color-matched accents.
+- **DXGI Desktop Duplication for `Screen Ambient`**: GPU-side downsampled capture on the target monitor's adapter with `DXGI_ERROR_ACCESS_LOST` auto-recovery, full D3D11/DXGI release when inactive, and automatic GDI fallback if needed.
+- **Display Tab — Extra Dimmer (`0–80%`)**: neutral RGB `SetDeviceGammaRamp` scaling on the target monitor with readback check and automatic click-through layered overlay fallback (`Ctrl+Alt+[`, `Ctrl+Alt+]`, `Ctrl+Alt+\`, middle-click tray icon).
+- **Display Tab — Smart Refresh Rate (`60 Hz ↔ 144 Hz`)**: `QueryDisplayConfig` monitor selection (default internal panel), `CDS_UPDATEREGISTRY` for default `60 Hz`, volatile session switch for temporary `144 Hz`, `Auto-144Hz only on charger`, Shutdown/Lockscreen/AC-debounce guards, `Ctrl+Alt+R` manual override, and anti-cheat safe read-only whitelist polling (with special Minecraft `javaw.exe` title check + Bedrock).
+- **On-Demand 4-Source App Picker**: scans Running Apps, Steam Library (VDF/ACF), Start Menu/Desktop shortcuts, and manual `.exe` browse, freeing all icons and memory immediately on close.
+- **Smart Battery RGB Alerts** with strict priority hierarchy: Priority 1 **Low Battery Auto-OFF** (reads Windows DC threshold via `PowerGetActiveScheme` + `PowerReadDCValue`, releases WASAPI + DXGI), Priority 2 **Battery Saver Yellow Blink** and **Smart Charging Full Green Blink**.
+
+### Changed
+- Added `-Wpedantic` + `cppcheck 2.23.0` (`--enable=warning,style,performance,portability --platform=win64`) clean audit and `gitleaks` secret check.
+- Preserved `[rgb_key]` INI section and `Aspire7ProRGB` install/registry keys for seamless upgrades from `v1.x`.
+- Rebuilt Setup Installer as **`Aspire7ProHub_Setup_v2.0.0.exe`**.
+
 ## [v1.8.0] - 2026-12-25
 
 ### Added

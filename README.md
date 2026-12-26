@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Aspire 7 Pro RGB" width="140" />
+  <img src="assets/logo.png" alt="Aspire 7 Pro Hub" width="140" />
 </p>
 
-<h1 align="center">Aspire 7 Pro RGB</h1>
+<h1 align="center">Aspire 7 Pro Hub</h1>
 
 <p align="center">
-  Ultra-lightweight native Win32 C keyboard RGB controller for the Acer Aspire 7 Pro (A715-59G).<br />
-  No Electron, no background bloat, no admin rights, and zero EEPROM/Flash wear.
+  Ultra-lightweight native Win32 C11 companion hub for the Acer Aspire 7 Pro (A715-59G).<br />
+  1-zone RGB lighting, Extra Dimmer, Smart 60/144 Hz Refresh Rate, and Smart Battery Alerts — zero bloat, no admin rights, and zero EEPROM/Flash wear.
 </p>
 
 ---
@@ -28,7 +28,10 @@
 - **Music Sync**: Native Windows **WASAPI Loopback** bass/beat reactive lighting with **`Static` | `Dynamic`** color modes (pulse your base color or flow organically with the beat). Supports IEEE float 32-bit and 16-bit PCM fallback, ~160 Hz low-pass filter, adaptive peak tracking, and automatic reconnect on audio device changes. Captured only while Music Sync is active.
 - **Slow Smooth Breathe**: Cosine wave with gamma 2.2 correction (`4.0–15.0 s` cycle), dimming R/G/B channels directly for smooth fades.
 - **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
-- **Screen Ambient Sync**: Lightweight dominant screen color sampling (~15 Hz via a single reusable 16×9 GDI DIB surface) with adjustable smoothing (`10–100%`), brightness (`10–100%`), and a white-screen brightness guard.
+- **Screen Ambient Sync (DXGI Desktop Duplication)**: GPU-side downsampled capture with `DXGI_ERROR_ACCESS_LOST` auto-recovery, automatic GDI fallback, smoothing (`10–100%`), brightness (`10–100%`), and a white-screen brightness guard.
+- **Extra Dimmer (`Display` tab)**: Scales brightness smoothly below `0%` (`0–80%` extra dim) via `SetDeviceGammaRamp` on the target monitor with automatic click-through overlay fallback (`Ctrl+Alt+[`, `Ctrl+Alt+]`, `Ctrl+Alt+\`, or middle-click tray icon).
+- **Smart Refresh Rate (`Display` tab, `60 Hz ↔ 144 Hz`)**: Per-monitor target selection (default internal panel), `Default 60 Hz` persistence, optional `Auto-144Hz only on charger`, `Ctrl+Alt+R` manual override, Shutdown/Lockscreen/AC-debounce guards, and anti-cheat safe read-only app whitelist polling with an on-demand 4-source App Picker (Running Apps, Steam Library, Installed Shortcuts, Manual Browse).
+- **Smart Battery RGB Alerts**: Strict priority hierarchy — Priority 1 **Low Battery Auto-OFF** (reads Windows DC threshold, releases audio/DXGI, restores on AC), Priority 2 **Battery Saver Yellow Blink** and **Smart Charging Full Green Blink**.
 - **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
 - **6 Customizable High-Contrast LED Colors + Inline Editor**: 6 contrasting, LED-calibrated colors in a single clean row ordered for dramatic cycle jumps (Red, Blue, Yellow, Purple, Green, Cyan); edit any slot inline with the built-in dark Hue/Saturation picker (`Edit`) and live `#RRGGBB` readout, with one-click `Reset` to defaults.
 - **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
@@ -40,7 +43,7 @@
 - **On-Screen Display (OSD) Pill & `Poppins` Typography**: Embedded `Poppins` fonts (SIL OFL 1.1) with `Segoe UI` fallback, plus an optional lightweight bottom-center OSD pill triggered by global shortcuts showing mode, live color, and brightness before fading out after `1.5 s`.
 - **Interactive Hover States & Live Accent**: Subtle hover highlights and hand cursor across controls, with active borders and slider tracks matching the live keyboard color; paint buffers are released when minimized to tray for minimal RAM and CPU use.
 - **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
-- **System Tray & Dark / Light / System Theme UI**: Redesigned `400px` card interface (`Control` | `Settings` tabs) with automatic Windows theme detection (`System` / `Dark` / `Light`), DWM dark/light titlebar sync, embedded `Poppins` typography, dynamic live accent strokes, and automatic `rgb_key.ini` persistence next to the executable.
+- **System Tray & GDI+ Dark / Light / System Theme UI**: `416px` card interface (`RGB` | `Display` | `Settings` tabs) with Per-Monitor V2 DPI awareness, Windows 11 native rounded corners, live Windows theme detection (`System` / `Dark` / `Light`), embedded `Poppins` (Regular/Medium/SemiBold) typography, dynamic live accent strokes, and automatic `rgb_key.ini` persistence next to the executable.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -61,7 +64,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProRGB_Setup_v1.8.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Setup Installer (`Aspire7ProHub_Setup_v2.0.0.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, registers in Windows Apps & Features, and includes a built-in uninstaller.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
@@ -81,16 +84,17 @@ $env:PATH = 'C:\Program Files\CodeBlocks\MinGW\bin;' + $env:PATH
 windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
   rgb_key.rc -O coff -o rgb_key.res
 
-# 2. Compile and link rgb_key.exe
-gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
-  rgb_key.c rgb_key.res -o rgb_key.exe `
-  -lole32 -lcomctl32 -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm
+# 2. Compile and link rgb_key.exe (Aspire 7 Pro Hub)
+gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
+  rgb_key.c rgb_engine.c display_power.c rgb_key.res -o rgb_key.exe `
+  -lgdiplus -ldxgi -ld3d11 -lwtsapi32 -lpowrprof -lshlwapi -lole32 -lcomctl32 -lcomdlg32 `
+  -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm
 
-# 3. (Optional) Build the Setup Installer embedding rgb_key.exe and LICENSE
+# 3. (Optional) Build the Setup Installer embedding rgb_key.exe, LICENSE, and Poppins fonts
 windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
   installer.rc -O coff -o installer.res
-gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
-  installer.c installer.res -o Aspire7ProRGB_Setup_v1.8.0.exe `
+gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
+  installer.c installer.res -o Aspire7ProHub_Setup_v2.0.0.exe `
   -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
 ```
 
@@ -103,7 +107,10 @@ gcc.exe -O2 -Wall -Wextra -Werror -mwindows -municode -s `
 | File | Description |
 | --- | --- |
 | `CHANGELOG.md` | Release history |
-| `rgb_key.c` | Main Win32 C application (modes, WASAPI loopback, ambient capture, UI, updater) |
+| `hub.h` | Shared C11 structs, constants, enums, and module interfaces |
+| `rgb_key.c` | GDI+ Flat API UI (`RGB` / `Display` / `Settings`), tray, OSD, updater, power wiring |
+| `rgb_engine.c` | Volatile EC `0x67` driver, WASAPI loopback, DXGI Desktop Duplication + GDI fallback |
+| `display_power.c` | Extra Dimmer, Smart 60/144 Hz Refresh Rate, 4-source App Picker, Smart Battery Alerts |
 | `rgb_key.rc` | Resource script for embedded `assets/app.ico` and version info |
 | `installer.c` | Native Win32 bilingual Setup Installer & built-in uninstaller (`--uninstall`) |
 | `installer.rc` | Resource script embedding `app.ico`, `rgb_key.exe`, and `LICENSE` |

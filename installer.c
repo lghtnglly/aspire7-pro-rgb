@@ -25,10 +25,11 @@
 #define IDR_LICENSE        202
 #define IDR_FONT_REG       203
 #define IDR_FONT_SEMI      204
+#define IDR_FONT_MED       205
 
-/* ---- Target app constants (matches rgb_key.c) ---- */
-#define APP_NAME           L"Aspire 7 Pro RGB"
-#define APP_VERSION        L"1.8.0"
+/* ---- Target app constants (matches rgb_key.c; preserves v1.x install/reg keys for seamless upgrade) ---- */
+#define APP_NAME           L"Aspire 7 Pro Hub"
+#define APP_VERSION        L"2.0.0"
 #define APP_PUBLISHER      L"lghtnglly"
 #define APP_WND_CLASS      L"AcerAspire7Pro_RGBKey_Wnd"
 #define APP_IDM_EXIT       106
@@ -109,6 +110,7 @@ typedef struct {
     HBRUSH    brSurface;
     HANDLE    hFontReg;
     HANDLE    hFontSemi;
+    HANDLE    hFontMed;
     int       hasPoppins;
 
     int       dpi;
@@ -302,30 +304,32 @@ static void build_license_text(void) {
     const wchar_t *headerEn =
         L"INSTALLATION PERMISSIONS SUMMARY\r\n"
         L"---------------------------------\r\n"
-        L"1. Per-user installation: Files are placed in %LocalAppData%\\Programs\\Aspire 7 Pro RGB. "
-        L"Administrator privileges are not required.\r\n"
+        L"1. Per-user installation: Files are placed in %LocalAppData%\\Programs\\Aspire 7 Pro RGB "
+        L"(seamless upgrade from v1.x). Administrator privileges are not required.\r\n"
         L"2. Optional shortcuts and startup: Shortcuts and the Windows startup entry are created only "
         L"if selected in the next step.\r\n"
         L"3. Hardware access: Communicates only with the installed OEM InsydeDCHU.dll using volatile "
         L"runtime commands. No Flash/EEPROM writes are performed and no OEM files or services are modified.\r\n"
-        L"4. Privacy: No telemetry, analytics, or keystroke logging is performed. Keyboard input detection "
-        L"records only the timestamp of activity for automatic idle fade-off.\r\n"
-        L"5. Updates: Optional check against GitHub Releases (lghtnglly/aspire7-pro-rgb) over HTTPS.\r\n\r\n"
+        L"4. Display and power: Uses standard Windows display APIs (QueryDisplayConfig, SetDeviceGammaRamp, "
+        L"ChangeDisplaySettingsExW) and read-only window/battery queries. No hooks or injection.\r\n"
+        L"5. Privacy: No telemetry, analytics, or keystroke logging is performed.\r\n"
+        L"6. Updates: Optional check against GitHub Releases (lghtnglly/aspire7-pro-rgb) over HTTPS.\r\n\r\n"
         L"MIT LICENSE\r\n"
         L"---------------------------------\r\n";
 
     const wchar_t *headerId =
         L"RINGKASAN IZIN INSTALASI\r\n"
         L"---------------------------------\r\n"
-        L"1. Instalasi per pengguna: Berkas disimpan di %LocalAppData%\\Programs\\Aspire 7 Pro RGB. "
-        L"Hak akses Administrator tidak diperlukan.\r\n"
+        L"1. Instalasi per pengguna: Berkas disimpan di %LocalAppData%\\Programs\\Aspire 7 Pro RGB "
+        L"(pembaruan langsung dari v1.x). Hak akses Administrator tidak diperlukan.\r\n"
         L"2. Pintasan dan startup opsional: Pintasan serta entri mulai bersama Windows hanya dibuat "
         L"apabila Anda memilihnya pada langkah berikutnya.\r\n"
         L"3. Akses perangkat keras: Hanya berkomunikasi dengan OEM InsydeDCHU.dll melalui perintah "
         L"sementara (volatil). Tidak menulis ke Flash/EEPROM dan tidak mengubah berkas atau layanan OEM.\r\n"
-        L"4. Privasi: Tidak ada telemetri, analitik, atau perekaman tombol. Deteksi papan ketik hanya "
-        L"mencatat waktu aktivitas untuk peredupan otomatis saat tidak aktif.\r\n"
-        L"5. Pembaruan: Pemeriksaan opsional ke GitHub Releases (lghtnglly/aspire7-pro-rgb) melalui HTTPS.\r\n\r\n"
+        L"4. Layar dan daya: Menggunakan API layar standar Windows dan pembacaan jendela/baterai "
+        L"hanya-baca. Tanpa hook maupun injeksi.\r\n"
+        L"5. Privasi: Tidak ada telemetri, analitik, atau perekaman tombol.\r\n"
+        L"6. Pembaruan: Pemeriksaan opsional ke GitHub Releases (lghtnglly/aspire7-pro-rgb) melalui HTTPS.\r\n\r\n"
         L"LISENSI MIT\r\n"
         L"---------------------------------\r\n";
 
@@ -490,8 +494,8 @@ static int perform_install(void) {
     set_startup_reg(g_st.optStartup, exePath);
     write_uninstall_reg(g_st.installDir, exePath, uninstPath, (exeSz + 1023) / 1024 + 128);
 
-    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro RGB v1.8.0 has been installed successfully.",
-                             L"Aspire 7 Pro RGB v1.8.0 telah berhasil dipasang."));
+    wcscpy(g_st.statusMsg, T(L"Aspire 7 Pro Hub v2.0.0 has been installed successfully.",
+                             L"Aspire 7 Pro Hub v2.0.0 telah berhasil dipasang."));
     return 1;
 }
 
@@ -512,11 +516,11 @@ static int run_uninstaller(void) {
 
     int lang = detect_installed_lang(dir);
     const wchar_t *msg = lang
-        ? L"Apakah Anda yakin ingin menghapus Aspire 7 Pro RGB dari perangkat ini?"
-        : L"Are you sure you want to uninstall Aspire 7 Pro RGB from this computer?";
+        ? L"Apakah Anda yakin ingin menghapus Aspire 7 Pro Hub dari perangkat ini?"
+        : L"Are you sure you want to uninstall Aspire 7 Pro Hub from this computer?";
     const wchar_t *cap = lang
-        ? L"Penghapusan Aspire 7 Pro RGB"
-        : L"Uninstall Aspire 7 Pro RGB";
+        ? L"Penghapusan Aspire 7 Pro Hub"
+        : L"Uninstall Aspire 7 Pro Hub";
 
     if (MessageBoxW(NULL, msg, cap, MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) {
         return 0;
@@ -557,8 +561,8 @@ static int run_uninstaller(void) {
     }
 
     const wchar_t *doneMsg = lang
-        ? L"Aspire 7 Pro RGB telah berhasil dihapus."
-        : L"Aspire 7 Pro RGB has been uninstalled.";
+        ? L"Aspire 7 Pro Hub telah berhasil dihapus."
+        : L"Aspire 7 Pro Hub has been uninstalled.";
     MessageBoxW(NULL, doneMsg, cap, MB_ICONINFORMATION | MB_OK);
     return 0;
 }
@@ -657,7 +661,7 @@ static void paint_wizard(HWND hwnd, HDC hdcWin) {
     RECT tTitle = { pad + S(42), S(10), W - pad - S(64), S(30) };
     RECT tSub   = { pad + S(42), S(30), W - pad - S(64), S(46) };
     draw_text_rect(hdc, APP_NAME, &tTitle, g_st.fTitle, COL_TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    const wchar_t *subTxt = T(L"Setup Wizard · v1.8.0", L"Panduan Instalasi · v1.8.0");
+    const wchar_t *subTxt = T(L"Setup Wizard · v2.0.0", L"Panduan Instalasi · v2.0.0");
     draw_text_rect(hdc, subTxt, &tSub, g_st.fSmall, COL_TEXT_SEC, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     /* Step indicator */
@@ -670,16 +674,16 @@ static void paint_wizard(HWND hwnd, HDC hdcWin) {
     if (g_st.page == PAGE_WELCOME) {
         RECT rH = { pad, S(74), W - pad, S(98) };
         draw_text_rect(hdc,
-                       T(L"Welcome to Aspire 7 Pro RGB Setup",
-                         L"Selamat datang di Instalasi Aspire 7 Pro RGB"),
+                       T(L"Welcome to Aspire 7 Pro Hub Setup",
+                         L"Selamat datang di Instalasi Aspire 7 Pro Hub"),
                        &rH, g_st.fHead, COL_TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
         RECT card = { pad, S(106), W - pad, S(204) };
         draw_round_box(hdc, &card, S(8), COL_SURFACE, COL_BORDER);
         RECT rD = { card.left + S(14), card.top + S(12), card.right - S(14), card.bottom - S(12) };
         draw_text_rect(hdc,
-                       T(L"A lightweight keyboard backlight controller built for the Acer Aspire 7 Pro (A715-59G). Includes Static, Slow Breathe, Slow Rainbow, Music Sync, Screen Ambient, Keyboard-Only Idle Auto-Off, LED Thermal Care, and automatic in-app updates.\r\n\r\nNo administrator rights are required.",
-                         L"Pengendali lampu latar papan ketik yang ringan untuk Acer Aspire 7 Pro (A715-59G). Dilengkapi mode Statis, Napas Lambat, Pelangi Lambat, Sinkronisasi Musik, Ambien Layar, Mati Otomatis papan ketik, Perlindungan Suhu LED, serta pembaruan otomatis.\r\n\r\nHak akses Administrator tidak diperlukan."),
+                       T(L"An all-in-one lightweight companion for Acer Aspire 7 Pro (A715-59G). Combines 1-zone RGB lighting (DXGI Screen Ambient, WASAPI Music Sync, Breathe, Rainbow, Static), Extra Dimmer, Smart 60/144 Hz Refresh Rate, and Smart Battery RGB Alerts.\r\n\r\nNo administrator rights are required.",
+                         L"Aplikasi pendamping ringan serba ada untuk Acer Aspire 7 Pro (A715-59G). Menggabungkan kontrol RGB 1-zona (Ambien Layar DXGI, Sinkronisasi Musik, Napas, Pelangi, Statis), Peredup Ekstra, Laju Penyegaran Pintar 60/144 Hz, dan Notifikasi Baterai RGB.\r\n\r\nHak akses Administrator tidak diperlukan."),
                        &rD, g_st.fBody, COL_TEXT_SEC, DT_LEFT | DT_WORDBREAK);
 
         RECT rLang = { pad, S(222), W - pad, S(240) };
@@ -764,7 +768,7 @@ static void paint_wizard(HWND hwnd, HDC hdcWin) {
         if (g_st.installOk) {
             RECT rL = { pad, S(194), W - pad, S(220) };
             draw_check_row(hdc, &rL, g_st.optLaunch, g_st.hoverId == HIT_CHK_LAUNCH,
-                           T(L"Launch Aspire 7 Pro RGB", L"Jalankan Aspire 7 Pro RGB"), NULL);
+                           T(L"Launch Aspire 7 Pro Hub", L"Jalankan Aspire 7 Pro Hub"), NULL);
 
             RECT rU = { pad, S(236), W - pad, S(268) };
             draw_text_rect(hdc,
@@ -893,7 +897,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_st.lang != 0) {
                 g_st.lang = 0;
                 build_license_text();
-                SetWindowTextW(hwnd, L"Aspire 7 Pro RGB Setup");
+                SetWindowTextW(hwnd, L"Aspire 7 Pro Hub Setup");
                 InvalidateRect(hwnd, NULL, FALSE);
             }
             break;
@@ -901,7 +905,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_st.lang != 1) {
                 g_st.lang = 1;
                 build_license_text();
-                SetWindowTextW(hwnd, L"Instalasi Aspire 7 Pro RGB");
+                SetWindowTextW(hwnd, L"Instalasi Aspire 7 Pro Hub");
                 InvalidateRect(hwnd, NULL, FALSE);
             }
             break;
@@ -1005,6 +1009,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
         if (fd && fsz > 0) g_st.hFontReg = AddFontMemResourceEx((void *)fd, fsz, NULL, &nfonts);
         fd = load_rcdata(IDR_FONT_SEMI, &fsz);
         if (fd && fsz > 0) g_st.hFontSemi = AddFontMemResourceEx((void *)fd, fsz, NULL, &nfonts);
+        fd = load_rcdata(IDR_FONT_MED, &fsz);
+        if (fd && fsz > 0) g_st.hFontMed = AddFontMemResourceEx((void *)fd, fsz, NULL, &nfonts);
         g_st.hasPoppins = (g_st.hFontReg != NULL && g_st.hFontSemi != NULL);
     }
     const wchar_t *uiFace = g_st.hasPoppins ? L"Poppins" : L"Segoe UI";
@@ -1041,7 +1047,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     int sx = (GetSystemMetrics(SM_CXSCREEN) - ww) / 2;
     int sy = (GetSystemMetrics(SM_CYSCREEN) - wh) / 2;
 
-    g_st.hwnd = CreateWindowExW(0, wc.lpszClassName, L"Aspire 7 Pro RGB Setup",
+    g_st.hwnd = CreateWindowExW(0, wc.lpszClassName, L"Aspire 7 Pro Hub Setup",
                                 style, sx, sy, ww, wh, NULL, NULL, hInst, NULL);
     if (!g_st.hwnd) {
         CoUninitialize();
@@ -1073,6 +1079,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
     if (g_st.hIconSmall) DestroyIcon(g_st.hIconSmall);
     if (g_st.hFontReg) RemoveFontMemResourceEx(g_st.hFontReg);
     if (g_st.hFontSemi) RemoveFontMemResourceEx(g_st.hFontSemi);
+    if (g_st.hFontMed) RemoveFontMemResourceEx(g_st.hFontMed);
 
     CoUninitialize();
     return 0;

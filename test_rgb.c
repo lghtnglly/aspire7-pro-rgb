@@ -276,9 +276,9 @@ int main(void) {
                min_ms, sum_ms / (double)sent, max_ms, last_rc);
     }
     printf("Restore:     rgb=(%u,%u,%u) -> buf={%02X %02X %02X %02X} rc=%d (%.2f ms)\n",
-           have_saved ? saved_r : 0,
-           have_saved ? saved_g : 0,
-           have_saved ? saved_b : 0,
+           (unsigned int)(have_saved ? saved_r : 0),
+           (unsigned int)(have_saved ? saved_g : 0),
+           (unsigned int)(have_saved ? saved_b : 0),
            restore_buf[0], restore_buf[1], restore_buf[2], restore_buf[3],
            restore_rc, restore_ms);
 
