@@ -2,6 +2,17 @@
 
 All notable changes to **Aspire 7 Pro Hub** are documented in this file.
 
+## [v2.1.2] - 2026-12-27
+
+### Added
+- **Search bar in `Add 144 Hz App`**: live case-insensitive filtering by app name or executable name, with a clear button (`×`) and `Escape` support.
+
+### Changed
+- **Filtered Windows system apps from App Picker**: built-in OS processes and utilities (`SystemSettings`, `ApplicationFrameHost`, `TextInputHost`, `explorer`, `Taskmgr`, `Steamworks Common Redistributables`, inbox `WindowsApps` utilities, and system directories) no longer clutter the `Add 144 Hz App` list while keeping user apps and games such as `Minecraft.Windows.exe`.
+
+### Removed
+- **Energy Saver yellow alert**: removed cleanly after live testing on Windows 11 (`10.0.26300.0`) confirmed that `GUID_POWER_SAVING_STATUS`, `EffectivePowerMode`, and `SystemStatusFlag` do not fire reliably when Energy Saver toggles. Priority 1 Low Battery Auto-OFF (red pulse → slow fade-out) and Priority 2 FlexiCharger / Full Charge / Charger Connected green alerts remain active.
+
 ## [v2.1.1] - 2026-12-27
 
 ### Fixed

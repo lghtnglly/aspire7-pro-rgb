@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.1.1"
+#define HUB_VERSION         L"2.1.2"
 #define HUB_VER_MAJOR       2
 #define HUB_VER_MINOR       1
-#define HUB_VER_PATCH       1
+#define HUB_VER_PATCH       2
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -75,7 +75,7 @@ extern "C" {
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_UPD_API_HOST    L"api.github.com"
 #define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.1.1"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.1.2"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
@@ -108,7 +108,6 @@ extern "C" {
 #define WM_HUB_TRAYICON       (WM_APP + 1)
 #define WM_HUB_UPD_RESULT     (WM_APP + 2)
 #define WM_HUB_UPD_READY      (WM_APP + 3)
-#define WM_HUB_EFF_POWER_MODE (WM_APP + 4)
 
 /* Enums */
 enum {
@@ -162,7 +161,6 @@ enum {
 
 enum {
     HUB_ALERT_NONE           = 0,
-    HUB_ALERT_SAVER_YELLOW   = 1,
     HUB_ALERT_FULL_GREEN     = 2,
     HUB_ALERT_LOW_BATT_RED   = 3,
     HUB_ALERT_CHARGING_GREEN = 4
@@ -253,7 +251,6 @@ typedef struct HubConfig {
     /* Smart Battery Alerts */
     int low_batt_auto_off;      /* default 1 */
     int low_batt_fallback;      /* fallback % when Windows DC value unavailable (default 10) */
-    int saver_yellow_blink;     /* default 1 */
     int full_green_blink;       /* default 1 */
 } HubConfig;
 
@@ -387,7 +384,6 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry);
 void display_power_on_timer(UINT_PTR timer_id);
 void display_power_on_session_change(WPARAM wparam); /* WTS_SESSION_LOCK / UNLOCK */
 void display_power_on_power_broadcast(WPARAM wparam, LPARAM lparam);
-void display_power_on_eff_power_mode(int mode);
 void display_power_on_resume(void);
 void display_power_on_query_endsession(void);
 void display_power_on_display_change(void);
@@ -408,7 +404,7 @@ void hub_show_dimmer_osd(BOOL enabled, int pct); /* Called after dimmer change *
 void hub_show_text_osd(const WCHAR *label, const WCHAR *detail, COLORREF accent);
 void hub_enter_low_batt_off(void);               /* Priority 1: release WASAPI+DXGI, turn EC off */
 void hub_exit_low_batt_off(void);                /* Restore last mode after AC plugged back in */
-void hub_trigger_rgb_alert(int alert_kind);      /* Priority 2: HUB_ALERT_SAVER_YELLOW / FULL_GREEN */
+void hub_trigger_rgb_alert(int alert_kind);      /* Priority 2: HUB_ALERT_FULL_GREEN / CHARGING_GREEN */
 BOOL hub_is_light_theme(void);
 void hub_get_palette(HubPalette *out);
 int  hub_get_lang(void);

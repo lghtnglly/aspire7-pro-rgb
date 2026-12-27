@@ -1,5 +1,5 @@
 #define MyAppName "Aspire 7 Pro Hub"
-#define MyAppVersion "2.1.1"
+#define MyAppVersion "2.1.2"
 #define MyAppPublisher "lghtnglly"
 #define MyAppURL "https://github.com/lghtnglly/aspire7-pro-rgb"
 #define MyAppExeName "rgb_key.exe"

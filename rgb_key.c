@@ -5,8 +5,6 @@
 /* Explicit Power Setting GUIDs (avoid INITGUID collisions) */
 static const GUID kGUID_CONSOLE_DISPLAY_STATE =
     {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
-static const GUID kGUID_POWER_SAVING_STATUS =
-    {0xe00958c0, 0xc213, 0x4ace, {0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5}};
 static const GUID kGUID_ACDC_POWER_SOURCE =
     {0x5d3e9a59, 0xe9d5, 0x4b00, {0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48}};
 
@@ -20,7 +18,7 @@ static const GUID kGUID_ACDC_POWER_SOURCE =
 #define PICKER_EXTRA_H      74
 #define WIN_H_DISPLAY       530
 #define WIN_H_SETTINGS      560
-#define SETTINGS_CONTENT_H  884
+#define SETTINGS_CONTENT_H  854
 
 #define WIN_H_UPDATE        476
 
@@ -129,7 +127,7 @@ enum {
     STR_THERMAL_TITLE, STR_THERMAL_ECO, STR_THERMAL_BAL, STR_THERMAL_FULL,
     STR_THERMAL_DESC_ECO, STR_THERMAL_DESC_BAL, STR_THERMAL_DESC_FULL,
     STR_BATT_TITLE, STR_LOW_BATT_OFF, STR_LOW_BATT_THRESH,
-    STR_SAVER_BLINK, STR_FULL_BLINK,
+    STR_FULL_BLINK,
     STR_HOTKEYS_TITLE, STR_HK_BRIGHT, STR_HK_COLOR, STR_HK_MODE, STR_HK_OFF,
     STR_HK_DIMMER, STR_HK_DIM_TOG, STR_HK_HZ, STR_HK_PRESS,
     STR_UPDATES, STR_CHECK_NOW, STR_CHECKING, STR_UPTODATE,
@@ -227,7 +225,6 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Smart Battery Alerts",             L"Notifikasi Baterai Pintar" },
     { L"Low battery auto-off",             L"Mati otomatis saat baterai lemah" },
     { L"Low battery level",                L"Batas baterai lemah" },
-    { L"Battery saver alert",              L"Peringatan hemat baterai" },
     { L"Full charge alert",                L"Peringatan baterai penuh" },
     { L"Keyboard Shortcuts",               L"Pintasan Keyboard" },
     { L"Brightness",                       L"Kecerahan" },
@@ -293,7 +290,7 @@ enum {
     HIT_IDLE_MINUS, HIT_IDLE_PLUS, HIT_SLIDER_IDLE,
     HIT_THERMAL_ECO, HIT_THERMAL_BAL, HIT_THERMAL_FULL,
     HIT_TOGGLE_LOWBATT, HIT_LOWBATT_MINUS, HIT_LOWBATT_PLUS,
-    HIT_TOGGLE_SAVER_BLINK, HIT_TOGGLE_FULL_BLINK,
+    HIT_TOGGLE_FULL_BLINK,
     HIT_TOGGLE_HOTKEY, HIT_HK_RESET,
     HIT_HK_0, HIT_HK_1, HIT_HK_2, HIT_HK_3, HIT_HK_4, HIT_HK_5, HIT_HK_6,
     HIT_HK_7, HIT_HK_8, HIT_HK_9, HIT_HK_10,
@@ -328,7 +325,6 @@ typedef struct AppState {
     HWND osd_hwnd;
     HANDLE mutex;
     HPOWERNOTIFY pn_disp;
-    HPOWERNOTIFY pn_saver;
     HPOWERNOTIFY pn_acdc;
     UINT dpi;
 
@@ -472,7 +468,6 @@ UINT hub_get_dpi(void)        { return g_app.dpi ? g_app.dpi : 96; }
 
 COLORREF hub_get_accent(void) {
     unsigned char r = 0, g = 0, b = 0;
-    if (g_app.alert_kind == HUB_ALERT_SAVER_YELLOW) return RGB(255, 214, 0);
     if (g_app.alert_kind == HUB_ALERT_FULL_GREEN || g_app.alert_kind == HUB_ALERT_CHARGING_GREEN) return RGB(0, 230, 118);
     if (g_app.alert_kind == HUB_ALERT_LOW_BATT_RED) return RGB(255, 45, 45);
     if (g_app.cfg.mode == HUB_MODE_OFF || g_app.idle_state == HUB_IDLE_STATE_OFF || g_app.low_batt_off)
@@ -826,7 +821,6 @@ static void set_default_config(void) {
 
     g_app.cfg.low_batt_auto_off = 1;
     g_app.cfg.low_batt_fallback = 10;
-    g_app.cfg.saver_yellow_blink = 1;
     g_app.cfg.full_green_blink = 1;
 }
 
@@ -913,7 +907,6 @@ static void load_settings(void) {
 
     g_app.cfg.low_batt_auto_off  = read_ini_int(L"Power", L"low_batt_auto_off", 1) ? 1 : 0;
     g_app.cfg.low_batt_fallback  = hub_clamp_int(read_ini_int(L"Power", L"low_batt_fallback", 10), 5, 40);
-    g_app.cfg.saver_yellow_blink = read_ini_int(L"Power", L"saver_yellow_blink", 1) ? 1 : 0;
     g_app.cfg.full_green_blink   = read_ini_int(L"Power", L"full_green_blink", 1) ? 1 : 0;
 
     g_app.startup_enabled = startup_read_reg();
@@ -982,7 +975,6 @@ static void save_settings(void) {
 
     write_ini_int(L"Power", L"low_batt_auto_off", g_app.cfg.low_batt_auto_off);
     write_ini_int(L"Power", L"low_batt_fallback", g_app.cfg.low_batt_fallback);
-    write_ini_int(L"Power", L"saver_yellow_blink", g_app.cfg.saver_yellow_blink);
     write_ini_int(L"Power", L"full_green_blink", g_app.cfg.full_green_blink);
 
     g_app.settings_dirty = 0;
@@ -1543,8 +1535,7 @@ void hub_exit_low_batt_off(void) {
 void hub_trigger_rgb_alert(int alert_kind) {
     /* Priority 1 always wins: NEVER interrupt Low Battery Auto-OFF! */
     if (g_app.low_batt_off || display_power_is_low_batt_off()) return;
-    if (alert_kind != HUB_ALERT_SAVER_YELLOW &&
-        alert_kind != HUB_ALERT_FULL_GREEN &&
+    if (alert_kind != HUB_ALERT_FULL_GREEN &&
         alert_kind != HUB_ALERT_CHARGING_GREEN) return;
     if (g_app.alert_kind == HUB_ALERT_NONE) {
         g_app.alert_restore_mode = g_app.cfg.mode;
@@ -1644,10 +1635,7 @@ static void on_frame_tick(void) {
         {
             double phase = fmod(elapsed_s, 1.3) / 1.3;
             double wave = pow(0.5 * (1.0 - cos(phase * 2.0 * M_PI)), 1.6);
-            unsigned char ar = (g_app.alert_kind == HUB_ALERT_SAVER_YELLOW) ? 255 : 0;
-            unsigned char ag = (g_app.alert_kind == HUB_ALERT_SAVER_YELLOW) ? 210 : 240;
-            unsigned char ab = (g_app.alert_kind == HUB_ALERT_SAVER_YELLOW) ? 0   : 90;
-            rgb_scale_calibrated(ar, ag, ab, 90, wave, &r, &g, &b);
+            rgb_scale_calibrated(0, 240, 90, 90, wave, &r, &g, &b);
             ec_send_rgb(r, g, b, 0);
         }
         return;
@@ -2022,30 +2010,29 @@ static void compute_layout(void) {
         SetRect(&g_app.rc_ctrl[HIT_TOGGLE_LOWBATT],     cx + cw - S(42), oy + S(490), cx + cw, oy + S(512));
         SetRect(&g_app.rc_ctrl[HIT_LOWBATT_MINUS],      cx + cw - S(104), oy + S(518), cx + cw - S(82), oy + S(540));
         SetRect(&g_app.rc_ctrl[HIT_LOWBATT_PLUS],       cx + cw - S(22), oy + S(518), cx + cw, oy + S(540));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_SAVER_BLINK], cx + cw - S(42), oy + S(546), cx + cw, oy + S(568));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_FULL_BLINK],  cx + cw - S(42), oy + S(576), cx + cw, oy + S(598));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_FULL_BLINK],  cx + cw - S(42), oy + S(546), cx + cw, oy + S(568));
 
         /* Card 4: Keyboard Shortcuts */
-        SetRect(&g_app.rc_ctrl[HIT_HK_RESET],      cx + cw - S(106), oy + S(620), cx + cw - S(50), oy + S(642));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], cx + cw - S(42), oy + S(620), cx + cw, oy + S(642));
+        SetRect(&g_app.rc_ctrl[HIT_HK_RESET],      cx + cw - S(106), oy + S(590), cx + cw - S(50), oy + S(612));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], cx + cw - S(42), oy + S(590), cx + cw, oy + S(612));
         {
             int bx = cx + S(82), bw = cx + cw - bx, bw2 = (bw - S(6)) / 2;
-            SetRect(&g_app.rc_ctrl[HIT_HK_0], bx, oy + S(648), bx + bw2, oy + S(668));
-            SetRect(&g_app.rc_ctrl[HIT_HK_1], bx + bw2 + S(6), oy + S(648), cx + cw, oy + S(668));
-            SetRect(&g_app.rc_ctrl[HIT_HK_2], bx, oy + S(672), bx + bw2, oy + S(692));
-            SetRect(&g_app.rc_ctrl[HIT_HK_3], bx + bw2 + S(6), oy + S(672), cx + cw, oy + S(692));
-            SetRect(&g_app.rc_ctrl[HIT_HK_4], bx, oy + S(696), bx + bw2, oy + S(716));
-            SetRect(&g_app.rc_ctrl[HIT_HK_5], bx + bw2 + S(6), oy + S(696), cx + cw, oy + S(716));
-            SetRect(&g_app.rc_ctrl[HIT_HK_6], bx, oy + S(720), cx + cw, oy + S(740));
-            SetRect(&g_app.rc_ctrl[HIT_HK_7], bx, oy + S(744), bx + bw2, oy + S(764));
-            SetRect(&g_app.rc_ctrl[HIT_HK_8], bx + bw2 + S(6), oy + S(744), cx + cw, oy + S(764));
-            SetRect(&g_app.rc_ctrl[HIT_HK_9], bx, oy + S(768), cx + cw, oy + S(788));
-            SetRect(&g_app.rc_ctrl[HIT_HK_10], bx, oy + S(792), cx + cw, oy + S(812));
+            SetRect(&g_app.rc_ctrl[HIT_HK_0], bx, oy + S(618), bx + bw2, oy + S(638));
+            SetRect(&g_app.rc_ctrl[HIT_HK_1], bx + bw2 + S(6), oy + S(618), cx + cw, oy + S(638));
+            SetRect(&g_app.rc_ctrl[HIT_HK_2], bx, oy + S(642), bx + bw2, oy + S(662));
+            SetRect(&g_app.rc_ctrl[HIT_HK_3], bx + bw2 + S(6), oy + S(642), cx + cw, oy + S(662));
+            SetRect(&g_app.rc_ctrl[HIT_HK_4], bx, oy + S(666), bx + bw2, oy + S(686));
+            SetRect(&g_app.rc_ctrl[HIT_HK_5], bx + bw2 + S(6), oy + S(666), cx + cw, oy + S(686));
+            SetRect(&g_app.rc_ctrl[HIT_HK_6], bx, oy + S(690), cx + cw, oy + S(710));
+            SetRect(&g_app.rc_ctrl[HIT_HK_7], bx, oy + S(714), bx + bw2, oy + S(734));
+            SetRect(&g_app.rc_ctrl[HIT_HK_8], bx + bw2 + S(6), oy + S(714), cx + cw, oy + S(734));
+            SetRect(&g_app.rc_ctrl[HIT_HK_9], bx, oy + S(738), cx + cw, oy + S(758));
+            SetRect(&g_app.rc_ctrl[HIT_HK_10], bx, oy + S(762), cx + cw, oy + S(782));
         }
 
         /* Card 5: Updates */
-        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(124), oy + S(841), cx + cw - S(50), oy + S(863));
-        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(42), oy + S(841), cx + cw, oy + S(863));
+        SetRect(&g_app.rc_ctrl[HIT_CHECK_UPDATE],   cx + cw - S(124), oy + S(811), cx + cw - S(50), oy + S(833));
+        SetRect(&g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], cx + cw - S(42), oy + S(811), cx + cw, oy + S(833));
 
         for (i = HIT_THEME_SYS; i <= HIT_CHECK_UPDATE; i++) {
             if (g_app.rc_ctrl[i].bottom <= vp_top || g_app.rc_ctrl[i].top >= vp_bot)
@@ -2391,7 +2378,7 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
             &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
 
     /* Card 3: Smart Battery Alerts */
-    SetRect(&card, pad, oy + S(464), pad + inner_w, oy + S(606));
+    SetRect(&card, pad, oy + S(464), pad + inner_w, oy + S(576));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
     SetRect(&rc, cx, oy + S(469), cx + cw, oy + S(487));
     gp_text(gr, hdc, tr(STR_BATT_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
@@ -2408,16 +2395,13 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_LOWBATT_PLUS], L"+", 0, g_app.hover_id == HIT_LOWBATT_PLUS, accent, (REAL)S(6), g_app.f_small, th);
 
     SetRect(&rc, cx, oy + S(546), cx + cw - S(50), oy + S(568));
-    gp_text(gr, hdc, tr(STR_SAVER_BLINK), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
-    gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_SAVER_BLINK], g_app.cfg.saver_yellow_blink, accent, g_app.hover_id == HIT_TOGGLE_SAVER_BLINK, th);
-    SetRect(&rc, cx, oy + S(576), cx + cw - S(50), oy + S(598));
     gp_text(gr, hdc, tr(STR_FULL_BLINK), &rc, g_app.f_small, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_FULL_BLINK], g_app.cfg.full_green_blink, accent, g_app.hover_id == HIT_TOGGLE_FULL_BLINK, th);
 
     /* Card 4: Keyboard Shortcuts (all 11 RGB + Display shortcuts) */
-    SetRect(&card, pad, oy + S(616), pad + inner_w, oy + S(820));
+    SetRect(&card, pad, oy + S(586), pad + inner_w, oy + S(790));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
-    SetRect(&rc, cx, oy + S(620), cx + cw - S(112), oy + S(642));
+    SetRect(&rc, cx, oy + S(590), cx + cw - S(112), oy + S(612));
     gp_text(gr, hdc, tr(STR_HOTKEYS_TITLE), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_HK_RESET], tr(STR_RESET), 0, g_app.hover_id == HIT_HK_RESET, accent, (REAL)S(6), g_app.f_micro, th);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_HOTKEY], g_app.cfg.hotkey_enabled, accent, g_app.hover_id == HIT_TOGGLE_HOTKEY, th);
@@ -2426,7 +2410,7 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
             tr(STR_HK_BRIGHT), tr(STR_HK_COLOR), tr(STR_HK_MODE), tr(STR_HK_OFF),
             tr(STR_HK_DIMMER), tr(STR_HK_DIM_TOG), tr(STR_HK_HZ)
         };
-        const int ry[7] = { 648, 672, 696, 720, 744, 768, 792 };
+        const int ry[7] = { 618, 642, 666, 690, 714, 738, 762 };
         int ri;
         for (ri = 0; ri < 7; ri++) {
             SetRect(&rc, cx, oy + S(ry[ri]), cx + S(80), oy + S(ry[ri] + 20));
@@ -2447,9 +2431,9 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
     }
 
     /* Card 5: Updates */
-    SetRect(&card, pad, oy + S(832), pad + inner_w, oy + S(872));
+    SetRect(&card, pad, oy + S(802), pad + inner_w, oy + S(842));
     gp_round_rect(gr, &card, (REAL)card_r, th->card, th->border, 1.0f);
-    SetRect(&rc, cx, oy + S(841), cx + cw - S(130), oy + S(863));
+    SetRect(&rc, cx, oy + S(811), cx + cw - S(130), oy + S(833));
     gp_text(gr, hdc, g_app.upd.status_msg[0] ? g_app.upd.status_msg : tr(STR_UPDATES), &rc, g_app.f_micro, th->muted, DT_LEFT, DT_VCENTER, FALSE);
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_CHECK_UPDATE], tr(STR_CHECK_NOW), 0, g_app.hover_id == HIT_CHECK_UPDATE, accent, (REAL)S(6), g_app.f_micro, th);
     gp_toggle(gr, &g_app.rc_ctrl[HIT_TOGGLE_AUTOUPD], g_app.cfg.auto_update, accent, g_app.hover_id == HIT_TOGGLE_AUTOUPD, th);
@@ -3118,9 +3102,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case HIT_LOWBATT_PLUS:
             g_app.cfg.low_batt_fallback = hub_clamp_int(g_app.cfg.low_batt_fallback + 5, 5, 40);
             g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); break;
-        case HIT_TOGGLE_SAVER_BLINK:
-            g_app.cfg.saver_yellow_blink = !g_app.cfg.saver_yellow_blink;
-            g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); break;
         case HIT_TOGGLE_FULL_BLINK:
             g_app.cfg.full_green_blink = !g_app.cfg.full_green_blink;
             g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); break;
@@ -3332,9 +3313,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             show_main_window();
         }
         return 0;
-    case WM_HUB_EFF_POWER_MODE:
-        display_power_on_eff_power_mode((int)wp);
-        return 0;
     case WM_POWERBROADCAST:
         display_power_on_power_broadcast(wp, lp);
         if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
@@ -3365,7 +3343,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ec_close();
         WTSUnRegisterSessionNotification(hwnd);
         if (g_app.pn_disp)  { UnregisterPowerSettingNotification(g_app.pn_disp); g_app.pn_disp = NULL; }
-        if (g_app.pn_saver) { UnregisterPowerSettingNotification(g_app.pn_saver); g_app.pn_saver = NULL; }
         if (g_app.pn_acdc)  { UnregisterPowerSettingNotification(g_app.pn_acdc); g_app.pn_acdc = NULL; }
         if (g_app.osd_hwnd) { DestroyWindow(g_app.osd_hwnd); g_app.osd_hwnd = NULL; }
         remove_tray_icon();
@@ -3484,7 +3461,6 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE hprev, LPWSTR cmdline, int show) 
 
     /* Power & session notifications */
     g_app.pn_disp  = RegisterPowerSettingNotification(g_app.hwnd, &kGUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
-    g_app.pn_saver = RegisterPowerSettingNotification(g_app.hwnd, &kGUID_POWER_SAVING_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
     g_app.pn_acdc  = RegisterPowerSettingNotification(g_app.hwnd, &kGUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
     WTSRegisterSessionNotification(g_app.hwnd, NOTIFY_FOR_THIS_SESSION);
 

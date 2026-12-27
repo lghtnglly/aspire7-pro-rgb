@@ -8,9 +8,6 @@ static const GUID DP_GUID_SUBGROUP_BATTERY = {
 static const GUID DP_GUID_BATTERY_LOW_LEVEL = {
     0x8183BA9A, 0xE910, 0x48DA, { 0x87, 0x69, 0x14, 0xAE, 0x6D, 0xC1, 0x17, 0x0A }
 };
-static const GUID DP_GUID_POWER_SAVING_STATUS = {
-    0xE00958C0, 0xC213, 0x4ACE, { 0xAC, 0x77, 0xFE, 0xCC, 0xED, 0x2E, 0xEE, 0xA5 }
-};
 static const GUID DP_GUID_ACDC_POWER_SOURCE = {
     0x5D3E9A59, 0xE9D5, 0x4B00, { 0xA6, 0xBD, 0xFF, 0x34, 0xFF, 0x51, 0x65, 0x48 }
 };
@@ -43,12 +40,6 @@ static const GUID DP_IID_IPersistFile = {
 
 #define DP_MAX_PICKER_ITEMS 256
 
-/* Effective Power Mode dynamic API (Windows 10 1809+ / Windows 11 Energy Saver) */
-#define DP_EFFECTIVE_POWER_MODE_V2 2
-typedef VOID (WINAPI *DP_EFFECTIVE_POWER_MODE_CB)(INT Mode, PVOID Context);
-typedef HRESULT (WINAPI *DP_PFN_RegEffPower)(ULONG Version, DP_EFFECTIVE_POWER_MODE_CB Callback, PVOID Context, PVOID *RegistrationHandle);
-typedef HRESULT (WINAPI *DP_PFN_UnregEffPower)(PVOID RegistrationHandle);
-
 /* ---------- Module State ---------- */
 
 typedef struct DpState {
@@ -72,13 +63,9 @@ typedef struct DpState {
     /* Power / battery state */
     BOOL        low_batt_off;
     int         last_ac_status;     /* -1 unknown, 0 DC, 1 AC */
-    BOOL        last_saver_on;
     BOOL        last_charging;
     BOOL        full_alert_fired;
     int         cached_low_thresh;
-    PVOID       eff_power_handle;
-    BOOL        eff_ready;
-    DP_PFN_UnregEffPower pfn_unreg_eff;
 } DpState;
 
 static DpState g_dp;
@@ -160,6 +147,60 @@ static BOOL dp_is_helper_exe(const WCHAR *exe_lower) {
     return (wcsstr(exe_lower, L"uninst") != NULL ||
             wcsstr(exe_lower, L"crash") != NULL ||
             wcsstr(exe_lower, L"prereq") != NULL);
+}
+
+static BOOL dp_is_windows_system_app(const WCHAR *exe_path, const WCHAR *exe_lower) {
+    static const WCHAR *const kSysNames[] = {
+        L"systemsettings.exe", L"applicationframehost.exe", L"textinputhost.exe",
+        L"explorer.exe", L"searchhost.exe", L"searchapp.exe",
+        L"startmenuexperiencehost.exe", L"shellexperiencehost.exe",
+        L"lockapp.exe", L"runtimebroker.exe", L"taskmgr.exe",
+        L"cmd.exe", L"powershell.exe", L"pwsh.exe", L"conhost.exe",
+        L"windowsterminal.exe", L"openconsole.exe", L"dwm.exe",
+        L"sihost.exe", L"ctfmon.exe", L"settingsynchost.exe",
+        L"widgets.exe", L"widgetboard.exe", L"phoneexperiencehost.exe",
+        L"sechealthui.exe", L"screenclippinghost.exe", L"snippingtool.exe",
+        L"mspaint.exe", L"notepad.exe", L"calc.exe", L"calculatorapp.exe",
+        L"control.exe", L"mmc.exe", L"regedit.exe", L"msedgewebview2.exe",
+        L"pickerhost.exe", L"credentialuibroker.exe", L"smartscreen.exe",
+        L"securityhealthsystray.exe", L"dllhost.exe", L"rundll32.exe",
+        L"msiexec.exe", L"rgb_key.exe", L"controlcenter.exe", L"fnkey.exe",
+        NULL
+    };
+    static const WCHAR *const kSysDirs[] = {
+        L"\\windows\\system32\\", L"\\windows\\syswow64\\",
+        L"\\windows\\systemapps\\", L"\\windows\\immersivecontrolpanel\\",
+        L"\\windows\\winsxs\\", L"\\windows\\explorer.exe",
+        NULL
+    };
+    static const WCHAR *const kInboxApps[] = {
+        L"microsoft.windows.", L"microsoft.screensketch", L"microsoft.paint",
+        L"microsoft.yourphone", L"microsoft.sechealthui",
+        L"microsoft.widgetsplatformruntime", L"microsoft.storepurchaseapp",
+        L"microsoft.gethelp", L"microsoft.getstarted", L"microsoft.bing",
+        L"microsoft.zune", L"microsoft.photos", L"microsoft.people",
+        L"microsoft.outlookforwindows", L"microsoft.microsoftstickynotes",
+        L"microsoft.powerautomatedesktop", L"microsoft.copilot",
+        L"microsoftwindows.client.",
+        NULL
+    };
+    int i;
+    if (exe_lower && exe_lower[0]) {
+        for (i = 0; kSysNames[i]; i++) {
+            if (wcscmp(exe_lower, kSysNames[i]) == 0) return TRUE;
+        }
+    }
+    if (exe_path && exe_path[0]) {
+        for (i = 0; kSysDirs[i]; i++) {
+            if (dp_contains_ci(exe_path, kSysDirs[i])) return TRUE;
+        }
+        if (dp_contains_ci(exe_path, L"\\windowsapps\\")) {
+            for (i = 0; kInboxApps[i]; i++) {
+                if (dp_contains_ci(exe_path, kInboxApps[i])) return TRUE;
+            }
+        }
+    }
+    return FALSE;
 }
 
 static BOOL dp_query_process_exe(DWORD pid, WCHAR out[MAX_PATH]) {
@@ -718,26 +759,6 @@ BOOL display_power_is_shutting_down(void) {
     return g_dp.shutting_down;
 }
 
-static void dp_handle_saver_transition(BOOL saver_on) {
-    if (saver_on && !g_dp.last_saver_on && g_dp.cfg && g_dp.cfg->saver_yellow_blink) {
-        /* Strict Priority 1 guard: abort Yellow Blink if Low Battery Auto-OFF active or at threshold */
-        int pct = display_power_get_battery_pct();
-        BOOL on_ac = display_power_is_on_ac();
-        int thresh = display_power_get_battery_threshold();
-        if (!g_dp.low_batt_off && !(!on_ac && pct >= 0 && pct <= thresh)) {
-            hub_trigger_rgb_alert(HUB_ALERT_SAVER_YELLOW);
-        }
-    }
-    g_dp.last_saver_on = saver_on;
-}
-
-static VOID WINAPI dp_eff_power_cb(INT mode, PVOID ctx) {
-    HWND hwnd = (HWND)ctx;
-    if (hwnd && IsWindow(hwnd)) {
-        PostMessageW(hwnd, WM_HUB_EFF_POWER_MODE, (WPARAM)mode, 0);
-    }
-}
-
 static void dp_poll_power(void) {
     SYSTEM_POWER_STATUS sps;
     int pct, thresh;
@@ -753,7 +774,6 @@ static void dp_poll_power(void) {
     charging = ((sps.BatteryFlag & BATTERY_FLAG_CHARGING) != 0);
 
     int prev_ac = g_dp.last_ac_status;
-    BOOL saver_now = ((sps.SystemStatusFlag & 1) != 0);
 
     if (prev_ac != -1 && prev_ac != (int)sps.ACLineStatus) {
         g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
@@ -772,28 +792,18 @@ static void dp_poll_power(void) {
             hub_enter_low_batt_off();
         }
         g_dp.last_charging = charging;
-        g_dp.last_saver_on = saver_now;
         return;
     }
     if (g_dp.low_batt_off && (on_ac || (pct >= 0 && pct > thresh + 2))) {
         g_dp.low_batt_off = FALSE;
         hub_exit_low_batt_off();
         g_dp.last_charging = charging;
-        g_dp.last_saver_on = saver_now;
         return;
     }
 
     /* Priority 2: Charger connected gentle green pulse */
     if (g_dp.cfg->full_green_blink && prev_ac == 0 && on_ac && !g_dp.low_batt_off) {
         hub_trigger_rgb_alert(HUB_ALERT_CHARGING_GREEN);
-    }
-
-    /* Priority 2: Battery Saver Yellow Pulse (catches both manual and automatic) */
-    if (saver_now) {
-        dp_handle_saver_transition(TRUE);
-    } else if (!g_dp.eff_power_handle) {
-        /* Avoid clobbering EffectivePowerMode saver state when that listener is active */
-        g_dp.last_saver_on = FALSE;
     }
 
     /* Priority 2: FlexiCharger / Full Charge Green Pulse (any BIOS stop limit >= 40%) */
@@ -820,9 +830,13 @@ typedef struct DpPickerCtx {
     DpPickerItem *items;
     int           count;
     int           cap;
+    int          *filtered;
+    int           filtered_count;
+    WCHAR         query[64];
+    int           query_len;
     int           sel;
     int           hover_row;
-    int           hover_btn;   /* 0=none, 1=browse, 2=cancel, 3=add */
+    int           hover_btn;   /* 0=none, 1=browse, 2=cancel, 3=add, 4=clear */
     int           scroll_y;
     HWND          hwnd;
     HDC           bb_dc;
@@ -837,6 +851,8 @@ typedef struct DpPickerCtx {
     COLORREF      accent;
     BOOL          is_light;
     BOOL          accepted;
+    RECT          rc_search;
+    RECT          rc_clear;
     RECT          rc_list;
     RECT          rc_browse;
     RECT          rc_cancel;
@@ -853,6 +869,7 @@ static void dp_picker_add_item(DpPickerCtx *ctx, const WCHAR *exe_path, const WC
     if (!ctx || !dp_is_valid_exe_file(exe_path)) return;
     dp_extract_exe_lower(exe_path, exe_low);
     if (dp_is_helper_exe(exe_low)) return;
+    if (dp_is_windows_system_app(exe_path, exe_low)) return;
 
     /* Deduplicate by lowercase exe name */
     for (i = 0; i < ctx->count; i++) {
@@ -1042,7 +1059,7 @@ static void dp_scan_steam_common(DpPickerCtx *ctx, const WCHAR *steam_lib) {
         dp_vdf_extract_value(txt, "\"name\"", game_name);
         dp_vdf_extract_value(txt, "\"installdir\"", installdir);
         free(txt);
-        if (installdir[0]) {
+        if (installdir[0] && !dp_contains_ci(game_name, L"Steamworks Common Redistributables")) {
             WCHAR gdir[MAX_PATH], best_exe[MAX_PATH];
             ULONGLONG best_sz = 0;
             swprintf(gdir, MAX_PATH, L"%s\\common\\%s", steamapps, installdir);
@@ -1085,6 +1102,22 @@ static void dp_scan_steam(DpPickerCtx *ctx) {
     RegCloseKey(hk);
 }
 
+static void dp_picker_apply_filter(DpPickerCtx *ctx) {
+    int i;
+    if (!ctx || !ctx->filtered) return;
+    ctx->filtered_count = 0;
+    for (i = 0; i < ctx->count; i++) {
+        if (ctx->query_len == 0 ||
+            dp_contains_ci(ctx->items[i].display_name, ctx->query) ||
+            dp_contains_ci(ctx->items[i].exe_name, ctx->query)) {
+            ctx->filtered[ctx->filtered_count++] = i;
+        }
+    }
+    ctx->sel = (ctx->filtered_count > 0) ? 0 : -1;
+    ctx->hover_row = -1;
+    ctx->scroll_y = 0;
+}
+
 static void dp_picker_populate(DpPickerCtx *ctx) {
     WCHAR dir[MAX_PATH];
     /* Source 1: Running apps */
@@ -1101,9 +1134,7 @@ static void dp_picker_populate(DpPickerCtx *ctx) {
     if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, SHGFP_TYPE_CURRENT, dir))) {
         dp_scan_shortcuts_dir(ctx, dir, 0, L"Desktop");
     }
-    ctx->sel = (ctx->count > 0) ? 0 : -1;
-    ctx->hover_row = -1;
-    ctx->scroll_y = 0;
+    dp_picker_apply_filter(ctx);
 }
 
 static COLORREF dp_blend(COLORREF a, COLORREF b, float t) {
@@ -1150,7 +1181,7 @@ static int dp_picker_row_h(void) {
 
 static int dp_picker_max_scroll(const DpPickerCtx *ctx) {
     int vp_h = (ctx->rc_list.bottom - ctx->rc_list.top) - dp_scale(8);
-    int tot = ctx->count * dp_picker_row_h();
+    int tot = ctx->filtered_count * dp_picker_row_h();
     return (tot > vp_h) ? (tot - vp_h) : 0;
 }
 
@@ -1158,7 +1189,7 @@ static void dp_picker_ensure_visible(DpPickerCtx *ctx) {
     int rh = dp_picker_row_h();
     int vp_h = (ctx->rc_list.bottom - ctx->rc_list.top) - dp_scale(8);
     int top_y, bot_y, ms;
-    if (ctx->sel < 0 || ctx->sel >= ctx->count) return;
+    if (ctx->sel < 0 || ctx->sel >= ctx->filtered_count) return;
     top_y = ctx->sel * rh;
     bot_y = top_y + rh;
     if (top_y < ctx->scroll_y) ctx->scroll_y = top_y;
@@ -1172,15 +1203,18 @@ static void dp_picker_layout(DpPickerCtx *ctx, int cw, int ch) {
     int pad = dp_scale(16);
     int btn_h = dp_scale(32);
     int btn_y = ch - pad - btn_h;
-    SetRect(&ctx->rc_list, pad, dp_scale(46), cw - pad, btn_y - dp_scale(12));
+    SetRect(&ctx->rc_search, pad, dp_scale(38), cw - pad, dp_scale(70));
+    SetRect(&ctx->rc_clear, ctx->rc_search.right - dp_scale(28), ctx->rc_search.top,
+            ctx->rc_search.right, ctx->rc_search.bottom);
+    SetRect(&ctx->rc_list, pad, dp_scale(80), cw - pad, btn_y - dp_scale(12));
     SetRect(&ctx->rc_browse, pad, btn_y, pad + dp_scale(100), btn_y + btn_h);
     SetRect(&ctx->rc_add, cw - pad - dp_scale(88), btn_y, cw - pad, btn_y + btn_h);
     SetRect(&ctx->rc_cancel, ctx->rc_add.left - dp_scale(8) - dp_scale(86), btn_y, ctx->rc_add.left - dp_scale(8), btn_y + btn_h);
 }
 
 static void dp_picker_accept_sel(DpPickerCtx *ctx) {
-    if (ctx->sel >= 0 && ctx->sel < ctx->count) {
-        const DpPickerItem *it = &ctx->items[ctx->sel];
+    if (ctx->sel >= 0 && ctx->sel < ctx->filtered_count) {
+        const DpPickerItem *it = &ctx->items[ctx->filtered[ctx->sel]];
         wcsncpy(ctx->out_entry->exe_name, it->exe_name, HUB_MAX_APPNAME - 1);
         wcsncpy(ctx->out_entry->display_name, it->display_name, HUB_MAX_APPNAME - 1);
         wcsncpy(ctx->out_entry->icon_path, it->exe_path, MAX_PATH - 1);
@@ -1216,7 +1250,6 @@ static void dp_picker_paint(DpPickerCtx *ctx, HDC out_dc) {
     HGDIOBJ old_f;
     COLORREF ra;
     int rh = dp_picker_row_h();
-    int i, ms, saved;
 
     GetClientRect(ctx->hwnd, &cr);
     if (cr.right <= 0 || cr.bottom <= 0) return;
@@ -1244,28 +1277,76 @@ static void dp_picker_paint(DpPickerCtx *ctx, HDC out_dc) {
     SetBkMode(dc, TRANSPARENT);
     old_f = SelectObject(dc, ctx->hFontSmall);
     SetTextColor(dc, ctx->pal.muted);
-    SetRect(&tr, dp_scale(16), dp_scale(14), cr.right - dp_scale(16), dp_scale(38));
+    SetRect(&tr, dp_scale(16), dp_scale(12), cr.right - dp_scale(16), dp_scale(32));
     DrawTextW(dc, dp_tr(L"Select an app or game for high refresh rate",
                         L"Pilih aplikasi atau gim untuk refresh rate tinggi"),
               -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
+    /* Custom themed Search box */
+    dp_draw_round_rect(dc, &ctx->rc_search, dp_scale(8), ctx->pal.ctrl,
+                       ctx->query_len > 0 ? ra : ctx->pal.border, 1);
+    {
+        int sx = ctx->rc_search.left + dp_scale(11);
+        int sy = (ctx->rc_search.top + ctx->rc_search.bottom) / 2 - dp_scale(1);
+        int sr = dp_scale(4);
+        HPEN spen = CreatePen(PS_SOLID, dp_scale(1) > 0 ? dp_scale(1) : 1,
+                              ctx->query_len > 0 ? ra : ctx->pal.muted);
+        HGDIOBJ op = SelectObject(dc, spen);
+        HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Ellipse(dc, sx - sr, sy - sr, sx + sr + 1, sy + sr + 1);
+        MoveToEx(dc, sx + sr - 1, sy + sr - 1, NULL);
+        LineTo(dc, sx + sr + dp_scale(4), sy + sr + dp_scale(4));
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(spen);
+    }
+    SelectObject(dc, ctx->hFont);
+    SetRect(&tr, ctx->rc_search.left + dp_scale(28), ctx->rc_search.top,
+            ctx->rc_clear.left - dp_scale(4), ctx->rc_search.bottom);
+    if (ctx->query_len > 0) {
+        SetTextColor(dc, ctx->pal.text);
+        DrawTextW(dc, ctx->query, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        /* Clear (x) button */
+        {
+            int cx = (ctx->rc_clear.left + ctx->rc_clear.right) / 2;
+            int cy = (ctx->rc_clear.top + ctx->rc_clear.bottom) / 2;
+            int d = dp_scale(4);
+            HPEN xpen = CreatePen(PS_SOLID, 1, ctx->hover_btn == 4 ? ctx->pal.text : ctx->pal.muted);
+            HGDIOBJ op = SelectObject(dc, xpen);
+            MoveToEx(dc, cx - d, cy - d, NULL);
+            LineTo(dc, cx + d + 1, cy + d + 1);
+            MoveToEx(dc, cx + d, cy - d, NULL);
+            LineTo(dc, cx - d - 1, cy + d + 1);
+            SelectObject(dc, op);
+            DeleteObject(xpen);
+        }
+    } else {
+        SetTextColor(dc, ctx->pal.muted);
+        DrawTextW(dc, dp_tr(L"Search apps...", L"Cari aplikasi..."),
+                  -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    }
+
     /* Rounded card list container */
     dp_draw_round_rect(dc, &ctx->rc_list, dp_scale(10), ctx->pal.card, ctx->pal.border, 1);
 
-    if (ctx->count == 0) {
+    if (ctx->filtered_count == 0) {
         SelectObject(dc, ctx->hFont);
         SetTextColor(dc, ctx->pal.muted);
-        DrawTextW(dc, dp_tr(L"No apps found. Use Browse to select manually.",
-                            L"Tidak ada aplikasi ditemukan. Gunakan Pilih untuk mencari manual."),
+        DrawTextW(dc, ctx->query_len > 0
+                      ? dp_tr(L"No matching apps found.", L"Tidak ada aplikasi yang cocok.")
+                      : dp_tr(L"No apps found. Use Browse to select manually.",
+                              L"Tidak ada aplikasi ditemukan. Gunakan Pilih untuk mencari manual."),
                   -1, &ctx->rc_list, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     } else {
         int list_inner_top = ctx->rc_list.top + dp_scale(4);
         int list_inner_bot = ctx->rc_list.bottom - dp_scale(4);
         int list_inner_l = ctx->rc_list.left + dp_scale(4);
         int list_inner_r = ctx->rc_list.right - dp_scale(10);
-        saved = SaveDC(dc);
+        int saved = SaveDC(dc);
+        int i, ms;
         IntersectClipRect(dc, ctx->rc_list.left + 1, list_inner_top, ctx->rc_list.right - 1, list_inner_bot);
-        for (i = 0; i < ctx->count; i++) {
+        for (i = 0; i < ctx->filtered_count; i++) {
+            const DpPickerItem *it = &ctx->items[ctx->filtered[i]];
             int ry = list_inner_top + i * rh - ctx->scroll_y;
             RECT row;
             if (ry + rh <= list_inner_top || ry >= list_inner_bot) continue;
@@ -1276,25 +1357,25 @@ static void dp_picker_paint(DpPickerCtx *ctx, HDC out_dc) {
             } else if (i == ctx->hover_row) {
                 dp_draw_round_rect(dc, &row, dp_scale(7), ctx->pal.hover, ctx->pal.hover, 0);
             }
-            if (ctx->items[i].icon) {
+            if (it->icon) {
                 DrawIconEx(dc, row.left + dp_scale(8), ry + (rh - dp_scale(16)) / 2,
-                           ctx->items[i].icon, dp_scale(16), dp_scale(16), 0, NULL, DI_NORMAL);
+                           it->icon, dp_scale(16), dp_scale(16), 0, NULL, DI_NORMAL);
             }
             SelectObject(dc, i == ctx->sel ? ctx->hFontMed : ctx->hFont);
             SetTextColor(dc, ctx->pal.text);
             SetRect(&tr, row.left + dp_scale(32), ry, row.right - dp_scale(86), ry + rh);
-            DrawTextW(dc, ctx->items[i].display_name, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            DrawTextW(dc, it->display_name, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             SelectObject(dc, ctx->hFontSmall);
             SetTextColor(dc, ctx->pal.muted);
             SetRect(&tr, row.right - dp_scale(82), ry, row.right - dp_scale(8), ry + rh);
-            DrawTextW(dc, ctx->items[i].source, -1, &tr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            DrawTextW(dc, it->source, -1, &tr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
         RestoreDC(dc, saved);
 
         ms = dp_picker_max_scroll(ctx);
         if (ms > 0) {
             int vp_h = list_inner_bot - list_inner_top;
-            int tot_h = ctx->count * rh;
+            int tot_h = ctx->filtered_count * rh;
             int th_h = MulDiv(vp_h, vp_h, tot_h);
             int ty;
             RECT sb;
@@ -1357,9 +1438,18 @@ static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         return 0;
     }
     case WM_SETCURSOR:
-        if (ctx && LOWORD(lp) == HTCLIENT && (ctx->hover_btn > 0 || ctx->hover_row >= 0)) {
-            SetCursor(LoadCursorW(NULL, IDC_HAND));
-            return TRUE;
+        if (ctx && LOWORD(lp) == HTCLIENT) {
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            if (ctx->hover_btn > 0 || ctx->hover_row >= 0) {
+                SetCursor(LoadCursorW(NULL, IDC_HAND));
+                return TRUE;
+            }
+            if (PtInRect(&ctx->rc_search, pt)) {
+                SetCursor(LoadCursorW(NULL, IDC_IBEAM));
+                return TRUE;
+            }
         }
         break;
     case WM_MOUSEMOVE:
@@ -1375,11 +1465,12 @@ static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             if (PtInRect(&ctx->rc_browse, pt)) nb = 1;
             else if (PtInRect(&ctx->rc_cancel, pt)) nb = 2;
             else if (PtInRect(&ctx->rc_add, pt)) nb = 3;
+            else if (ctx->query_len > 0 && PtInRect(&ctx->rc_clear, pt)) nb = 4;
             else if (PtInRect(&ctx->rc_list, pt)) {
                 int rel = pt.y - (ctx->rc_list.top + dp_scale(4)) + ctx->scroll_y;
                 if (rel >= 0) {
                     int idx = rel / dp_picker_row_h();
-                    if (idx >= 0 && idx < ctx->count) nr = idx;
+                    if (idx >= 0 && idx < ctx->filtered_count) nr = idx;
                 }
             }
             if (nr != ctx->hover_row || nb != ctx->hover_btn) {
@@ -1415,11 +1506,18 @@ static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             if (PtInRect(&ctx->rc_browse, pt)) { dp_picker_browse(ctx); return 0; }
             if (PtInRect(&ctx->rc_cancel, pt)) { DestroyWindow(hwnd); return 0; }
             if (PtInRect(&ctx->rc_add, pt)) { dp_picker_accept_sel(ctx); return 0; }
+            if (ctx->query_len > 0 && PtInRect(&ctx->rc_clear, pt)) {
+                ctx->query[0] = L'\0';
+                ctx->query_len = 0;
+                dp_picker_apply_filter(ctx);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
             if (PtInRect(&ctx->rc_list, pt)) {
                 int rel = pt.y - (ctx->rc_list.top + dp_scale(4)) + ctx->scroll_y;
                 if (rel >= 0) {
                     int idx = rel / dp_picker_row_h();
-                    if (idx >= 0 && idx < ctx->count) {
+                    if (idx >= 0 && idx < ctx->filtered_count) {
                         ctx->sel = idx;
                         InvalidateRect(hwnd, NULL, FALSE);
                     }
@@ -1434,7 +1532,7 @@ static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 int rel = pt.y - (ctx->rc_list.top + dp_scale(4)) + ctx->scroll_y;
                 if (rel >= 0) {
                     int idx = rel / dp_picker_row_h();
-                    if (idx >= 0 && idx < ctx->count) {
+                    if (idx >= 0 && idx < ctx->filtered_count) {
                         ctx->sel = idx;
                         dp_picker_accept_sel(ctx);
                     }
@@ -1442,17 +1540,47 @@ static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             }
         }
         return 0;
+    case WM_CHAR:
+        if (ctx) {
+            WCHAR ch = (WCHAR)wp;
+            if (ch == 0x08) {
+                if (ctx->query_len > 0) {
+                    ctx->query[--ctx->query_len] = L'\0';
+                    dp_picker_apply_filter(ctx);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            if (ch >= 32 && ch != 127 && ctx->query_len + 1 < (int)(sizeof(ctx->query) / sizeof(ctx->query[0]))) {
+                ctx->query[ctx->query_len++] = ch;
+                ctx->query[ctx->query_len] = L'\0';
+                dp_picker_apply_filter(ctx);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+        }
+        return 0;
     case WM_KEYDOWN:
         if (ctx) {
-            if (wp == VK_ESCAPE) { DestroyWindow(hwnd); return 0; }
+            if (wp == VK_ESCAPE) {
+                if (ctx->query_len > 0) {
+                    ctx->query[0] = L'\0';
+                    ctx->query_len = 0;
+                    dp_picker_apply_filter(ctx);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                } else {
+                    DestroyWindow(hwnd);
+                }
+                return 0;
+            }
             if (wp == VK_RETURN) { dp_picker_accept_sel(ctx); return 0; }
-            if (wp == VK_DOWN && ctx->count > 0) {
-                ctx->sel = (ctx->sel + 1 < ctx->count) ? ctx->sel + 1 : ctx->count - 1;
+            if (wp == VK_DOWN && ctx->filtered_count > 0) {
+                ctx->sel = (ctx->sel + 1 < ctx->filtered_count) ? ctx->sel + 1 : ctx->filtered_count - 1;
                 dp_picker_ensure_visible(ctx);
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
             }
-            if (wp == VK_UP && ctx->count > 0) {
+            if (wp == VK_UP && ctx->filtered_count > 0) {
                 ctx->sel = (ctx->sel > 0) ? ctx->sel - 1 : 0;
                 dp_picker_ensure_visible(ctx);
                 InvalidateRect(hwnd, NULL, FALSE);
@@ -1488,7 +1616,12 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
     ZeroMemory(&msg, sizeof(msg));
     ctx.cap = DP_MAX_PICKER_ITEMS;
     ctx.items = (DpPickerItem *)calloc((size_t)ctx.cap, sizeof(DpPickerItem));
-    if (!ctx.items) return FALSE;
+    ctx.filtered = (int *)calloc((size_t)ctx.cap, sizeof(int));
+    if (!ctx.items || !ctx.filtered) {
+        free(ctx.items);
+        free(ctx.filtered);
+        return FALSE;
+    }
     ctx.out_entry = out_entry;
     ctx.sel = -1;
     ctx.hover_row = -1;
@@ -1522,7 +1655,7 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
     wc.style = CS_DBLCLKS;
     RegisterClassExW(&wc);
 
-    wr = (RECT){ 0, 0, dp_scale(404), dp_scale(400) };
+    wr = (RECT){ 0, 0, dp_scale(404), dp_scale(436) };
     AdjustWindowRectEx(&wr, style, FALSE, 0);
     GetWindowRect(parent, &pr);
 
@@ -1563,6 +1696,7 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
         if (ctx.items[i].icon) DestroyIcon(ctx.items[i].icon);
     }
     free(ctx.items);
+    free(ctx.filtered);
     if (ctx.hFont) DeleteObject(ctx.hFont);
     if (ctx.hFontMed) DeleteObject(ctx.hFontMed);
     if (ctx.hFontSmall) DeleteObject(ctx.hFontSmall);
@@ -1584,7 +1718,6 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
     if (GetSystemPowerStatus(&sps)) {
         g_dp.last_ac_status = (int)sps.ACLineStatus;
         g_dp.last_charging = ((sps.BatteryFlag & BATTERY_FLAG_CHARGING) != 0);
-        g_dp.last_saver_on = ((sps.SystemStatusFlag & 1) != 0);
     }
 
     if (g_dp.cfg && g_dp.cfg->dimmer_enabled && g_dp.cfg->dimmer_pct > 0) {
@@ -1592,19 +1725,6 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
     }
 
     if (hwnd) {
-        HMODULE hpowr = GetModuleHandleW(L"powrprof.dll");
-        if (hpowr) {
-            FARPROC fp_reg = GetProcAddress(hpowr, "PowerRegisterForEffectivePowerModeNotifications");
-            FARPROC fp_unreg = GetProcAddress(hpowr, "PowerUnregisterFromEffectivePowerModeNotifications");
-            DP_PFN_RegEffPower pfn_reg = NULL;
-            if (fp_reg && fp_unreg) {
-                memcpy(&pfn_reg, &fp_reg, sizeof(pfn_reg));
-                memcpy(&g_dp.pfn_unreg_eff, &fp_unreg, sizeof(g_dp.pfn_unreg_eff));
-                if (FAILED(pfn_reg(DP_EFFECTIVE_POWER_MODE_V2, dp_eff_power_cb, hwnd, &g_dp.eff_power_handle))) {
-                    g_dp.eff_power_handle = NULL;
-                }
-            }
-        }
         SetTimer(hwnd, TIMER_DP_APP_POLL, HUB_POLL_APP_MS, NULL);
         SetTimer(hwnd, TIMER_DP_POWER_POLL, HUB_POWER_POLL_MS, NULL);
     }
@@ -1614,10 +1734,6 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
 
 void display_power_shutdown(void) {
     g_dp.shutting_down = TRUE;
-    if (g_dp.eff_power_handle && g_dp.pfn_unreg_eff) {
-        g_dp.pfn_unreg_eff(g_dp.eff_power_handle);
-        g_dp.eff_power_handle = NULL;
-    }
     if (g_dp.hwnd) {
         KillTimer(g_dp.hwnd, TIMER_DP_APP_POLL);
         KillTimer(g_dp.hwnd, TIMER_DP_POWER_POLL);
@@ -1655,30 +1771,12 @@ void display_power_on_session_change(WPARAM wparam) {
 void display_power_on_power_broadcast(WPARAM wparam, LPARAM lparam) {
     if (wparam == PBT_POWERSETTINGCHANGE && lparam != 0) {
         const POWERBROADCAST_SETTING *ps = (const POWERBROADCAST_SETTING *)lparam;
-        if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_POWER_SAVING_STATUS) && ps->DataLength >= 1) {
-            BOOL saver_on = (ps->DataLength >= sizeof(DWORD))
-                                ? (*(const DWORD *)ps->Data != 0)
-                                : (ps->Data[0] != 0);
-            dp_handle_saver_transition(saver_on);
-        } else if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_ACDC_POWER_SOURCE)) {
+        if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_ACDC_POWER_SOURCE)) {
             g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
             if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_AC_DEBOUNCE_MS + 100, NULL);
             dp_poll_power();
         }
     }
-}
-
-void display_power_on_eff_power_mode(int mode) {
-    BOOL saver_on;
-    if (!g_dp.initialized || g_dp.shutting_down) return;
-    saver_on = (mode == 0); /* EffectivePowerModeBatterySaver */
-    if (!g_dp.eff_ready) {
-        /* Initial callback fired upon registration: seed state without pulsing */
-        g_dp.eff_ready = TRUE;
-        if (saver_on) g_dp.last_saver_on = TRUE;
-        return;
-    }
-    dp_handle_saver_transition(saver_on);
 }
 
 void display_power_on_resume(void) {
