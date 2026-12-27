@@ -31,7 +31,7 @@
 - **Screen Ambient Sync (DXGI Desktop Duplication)**: GPU-side downsampled capture with `DXGI_ERROR_ACCESS_LOST` auto-recovery, automatic GDI fallback, smoothing (`10–100%`), brightness (`10–100%`), and a white-screen brightness guard.
 - **Extra Dimmer (`Display` tab)**: Scales brightness smoothly below `0%` (`0–100%`) via hardware `SetDeviceGammaRamp` ONLY (`[1.00 .. 0.52]`, no screen overlay window — never interferes with clicks, taskbar, or fullscreen apps; `Ctrl+Alt+[`, `Ctrl+Alt+]`, `Ctrl+Alt+\`, or middle-click tray icon).
 - **Smart Refresh Rate (`Display` tab, `60 Hz ↔ 144 Hz`)**: Per-monitor target selection (default internal panel), `Default 60 Hz` persistence, optional `Auto-144Hz only on charger`, `Ctrl+Alt+R` manual override, Shutdown/Lockscreen/AC-debounce guards, and anti-cheat safe read-only app whitelist polling with an on-demand 4-source App Picker (Running Apps, Steam Library, Installed Shortcuts, Manual Browse).
-- **Smart Battery RGB Alerts**: Strict priority hierarchy — Priority 1 **Low Battery Auto-OFF** (reads Windows DC threshold, releases audio/DXGI, restores on AC), Priority 2 **Battery Saver Yellow Blink** and **Smart Charging Full Green Blink**.
+- **Smart Battery & FlexiCharger Alerts**: Priority 1 **Low Battery** (3 smooth red warning pulses, then a slow `1.5 s` fade-out to off until plugged in), Priority 2 **Battery Saver** (manual or automatic, 3 yellow pulses), **FlexiCharger / Full Charge** (3 green pulses at any BIOS stop limit >= 40%), and gentle green pulse when plugging in the charger.
 - **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
 - **6 Customizable High-Contrast LED Colors + Inline Editor**: 6 contrasting, LED-calibrated colors in a single clean row ordered for dramatic cycle jumps (Red, Blue, Yellow, Purple, Green, Cyan); edit any slot inline with the built-in dark Hue/Saturation picker (`Edit`) and live `#RRGGBB` readout, with one-click `Reset` to defaults.
 - **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
@@ -64,7 +64,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProHub_Setup_v2.0.3.exe`)** — Recommended. Bilingual English / Bahasa Indonesia wizard, installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, enables **Start with Windows** by default, registers in Windows Apps & Features, and includes a built-in uninstaller.
+- **Setup Installer (`Aspire7ProHub_Setup_v2.1.0.exe`)** — Recommended. Standard native Windows installer (Inno Setup 6, English / Bahasa Indonesia), installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`/`v2.0.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, enables **Start with Windows** by default, and registers cleanly in Windows Apps & Features.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
@@ -90,12 +90,8 @@ gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
   -lgdiplus -ldxgi -ld3d11 -lwtsapi32 -lpowrprof -lshlwapi -lole32 -lcomctl32 -lcomdlg32 `
   -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm
 
-# 3. (Optional) Build the Setup Installer embedding rgb_key.exe, LICENSE, and Poppins fonts
-windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
-  installer.rc -O coff -o installer.res
-gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
-  installer.c installer.res -o Aspire7ProHub_Setup_v2.0.3.exe `
-  -lole32 -luuid -lshell32 -lgdi32 -luser32 -ladvapi32 -ldwmapi -lcomctl32
+# 3. (Optional) Build the standard Windows Setup Installer via Inno Setup 6
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" setup.iss
 ```
 
 *(Note: Do not use a legacy 32-bit `mingw32` GCC, as `InsydeDCHU.dll` is x64.)*
@@ -113,8 +109,7 @@ gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
 | `display_power.c` | Extra Dimmer, Smart 60/144 Hz Refresh Rate, 4-source App Picker, Smart Battery Alerts |
 | `rgb_key.rc` | Resource script for embedded `assets/app.ico`, `app.manifest`, and version info |
 | `app.manifest` | Windows 11 Per-Monitor V2 DPI awareness manifest |
-| `installer.c` | Native Win32 bilingual Setup Installer & built-in uninstaller (`--uninstall`) |
-| `installer.rc` | Resource script embedding `app.manifest`, `app.ico`, `rgb_key.exe`, `LICENSE`, and fonts |
+| `setup.iss` | Inno Setup 6 script for the standard native Windows installer |
 | `assets/logo.png` | 512×512 RGBA project logo |
 | `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
 | `assets/Poppins-*.ttf` | Embedded `Poppins` Regular, Medium & SemiBold fonts (SIL OFL 1.1) |

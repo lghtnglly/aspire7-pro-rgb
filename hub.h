@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.0.3"
+#define HUB_VERSION         L"2.1.0"
 #define HUB_VER_MAJOR       2
-#define HUB_VER_MINOR       0
-#define HUB_VER_PATCH       3
+#define HUB_VER_MINOR       1
+#define HUB_VER_PATCH       0
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -75,7 +75,7 @@ extern "C" {
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_UPD_API_HOST    L"api.github.com"
 #define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.0.3"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.1.0"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
@@ -160,9 +160,11 @@ enum {
 };
 
 enum {
-    HUB_ALERT_NONE         = 0,
-    HUB_ALERT_SAVER_YELLOW = 1,
-    HUB_ALERT_FULL_GREEN   = 2
+    HUB_ALERT_NONE           = 0,
+    HUB_ALERT_SAVER_YELLOW   = 1,
+    HUB_ALERT_FULL_GREEN     = 2,
+    HUB_ALERT_LOW_BATT_RED   = 3,
+    HUB_ALERT_CHARGING_GREEN = 4
 };
 
 enum {

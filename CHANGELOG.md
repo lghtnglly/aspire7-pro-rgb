@@ -2,6 +2,23 @@
 
 All notable changes to **Aspire 7 Pro Hub** are documented in this file.
 
+## [v2.1.0] - 2026-12-27
+
+### Added
+- **Standard Windows Setup Installer (Inno Setup 6)**: replaced the custom wizard with a native Windows modern installer (`setup.iss` -> **`Aspire7ProHub_Setup_v2.1.0.exe`**) supporting English and formal Bahasa Indonesia, per-user seamless upgrades, Desktop shortcut, and default **Start with Windows** enabled cleanly in both `Run` and `StartupApproved`.
+- **FlexiCharger & Smart Battery Alerts**:
+  - **Low Battery**: 3 smooth red warning pulses followed by a slow `1.5 s` fade-out before turning off completely (reduces power to zero until charger is connected).
+  - **Battery Saver**: detects both manual and automatic Battery Saver activation for 3 smooth yellow pulses (aborted when at/below low battery threshold).
+  - **FlexiCharger / Full Charge**: triggers 3 smooth green pulses at any BIOS FlexiCharger stop limit (`>= 40%`, e.g., 60/70/80/90/100%), plus a gentle 2-pulse green acknowledgement when plugging in the charger.
+- **Scrollable update notification card**: clean blank-line spacing between bullets and sections, dynamic text measurement, mouse-wheel scrolling, and a `4 px` scrollbar thumb.
+
+### Changed
+- **Custom-themed App Picker dialog**: replaced the standard white Windows list view and gray buttons with a double-buffered Dark/Light themed dialog using embedded `Poppins` fonts, hover highlights, rounded controls, icons, keyboard navigation, and immediate memory/icon cleanup on close.
+- **Plain-language UI cleanup**: removed internal labels such as `Hardware ramp`, `(OSD)`, and `Middle-click tray` across English and Bahasa Indonesia copy.
+
+### Fixed
+- **Boot-time shortcut reliability**: added a `4.5 s` boot-settle retry on `--tray` startup (re-initializes hardware access if needed, re-registers shortcuts, and re-arms the backlight), plus waking cleanly when brightness or color shortcuts are pressed during idle-off.
+
 ## [v2.0.3] - 2026-12-26
 
 ### Fixed

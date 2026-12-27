@@ -1,6 +1,5 @@
 #include "hub.h"
 #include <shobjidl.h>
-#include <commctrl.h>
 
 /* Explicit GUID literals (avoids INITGUID / MinGW lib version mismatches) */
 static const GUID DP_GUID_SUBGROUP_BATTERY = {
@@ -710,30 +709,49 @@ static void dp_poll_power(void) {
     pct = (sps.BatteryLifePercent <= 100) ? (int)sps.BatteryLifePercent : -1;
     charging = ((sps.BatteryFlag & BATTERY_FLAG_CHARGING) != 0);
 
-    if (g_dp.last_ac_status != -1 && g_dp.last_ac_status != (int)sps.ACLineStatus) {
+    int prev_ac = g_dp.last_ac_status;
+    BOOL saver_now = ((sps.SystemStatusFlag & 1) != 0);
+
+    if (prev_ac != -1 && prev_ac != (int)sps.ACLineStatus) {
         g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
         if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_AC_DEBOUNCE_MS + 100, NULL);
         if (!on_ac) g_dp.full_alert_fired = FALSE;
     }
     g_dp.last_ac_status = (int)sps.ACLineStatus;
 
-    /* Priority 1 (ALWAYS WINS): Low Battery Auto-OFF */
+    /* Priority 1 (ALWAYS WINS): Low Battery Auto-OFF (Red pulse -> slow fade -> off) */
     if (g_dp.cfg->low_batt_auto_off && !on_ac && pct >= 0 && pct <= thresh) {
         if (!g_dp.low_batt_off) {
             g_dp.low_batt_off = TRUE;
             hub_enter_low_batt_off();
         }
         g_dp.last_charging = charging;
+        g_dp.last_saver_on = saver_now;
         return;
     }
     if (g_dp.low_batt_off && (on_ac || (pct >= 0 && pct > thresh + 2))) {
         g_dp.low_batt_off = FALSE;
         hub_exit_low_batt_off();
+        g_dp.last_charging = charging;
+        g_dp.last_saver_on = saver_now;
+        return;
     }
 
-    /* Priority 2: Smart Charging Full Green Blink (charging active -> inactive on AC at limit) */
+    /* Priority 2: Charger connected gentle green pulse */
+    if (g_dp.cfg->full_green_blink && prev_ac == 0 && on_ac && !g_dp.low_batt_off) {
+        hub_trigger_rgb_alert(HUB_ALERT_CHARGING_GREEN);
+    }
+
+    /* Priority 2: Battery Saver Yellow Pulse (catches both manual and automatic) */
+    if (saver_now && !g_dp.last_saver_on && !g_dp.low_batt_off &&
+        !(!on_ac && pct >= 0 && pct <= thresh) && g_dp.cfg->saver_yellow_blink) {
+        hub_trigger_rgb_alert(HUB_ALERT_SAVER_YELLOW);
+    }
+    g_dp.last_saver_on = saver_now;
+
+    /* Priority 2: FlexiCharger / Full Charge Green Pulse (any BIOS stop limit >= 40%) */
     if (g_dp.cfg->full_green_blink && on_ac && g_dp.last_charging && !charging && !g_dp.full_alert_fired) {
-        if ((pct >= 78 && pct <= 82) || pct >= 98) {
+        if (pct >= 40) {
             g_dp.full_alert_fired = TRUE;
             hub_trigger_rgb_alert(HUB_ALERT_FULL_GREEN);
         }
@@ -755,20 +773,27 @@ typedef struct DpPickerCtx {
     DpPickerItem *items;
     int           count;
     int           cap;
+    int           sel;
+    int           hover_row;
+    int           hover_btn;   /* 0=none, 1=browse, 2=cancel, 3=add */
+    int           scroll_y;
     HWND          hwnd;
-    HWND          hList;
-    HWND          hBtnBrowse;
-    HWND          hBtnAdd;
-    HWND          hBtnCancel;
-    HIMAGELIST    hImgList;
+    HDC           bb_dc;
+    HBITMAP       bb_bmp;
+    HGDIOBJ       bb_old;
+    int           bb_w;
+    int           bb_h;
     HFONT         hFont;
-    HFONT         hFontBold;
-    HANDLE        hMemFontReg;
-    HANDLE        hMemFontSemi;
-    HBRUSH        hBgBrush;
-    HBRUSH        hCardBrush;
+    HFONT         hFontMed;
+    HFONT         hFontSmall;
     HubPalette    pal;
+    COLORREF      accent;
+    BOOL          is_light;
     BOOL          accepted;
+    RECT          rc_list;
+    RECT          rc_browse;
+    RECT          rc_cancel;
+    RECT          rc_add;
     HubWhitelistEntry *out_entry;
 } DpPickerCtx;
 
@@ -1015,7 +1040,6 @@ static void dp_scan_steam(DpPickerCtx *ctx) {
 
 static void dp_picker_populate(DpPickerCtx *ctx) {
     WCHAR dir[MAX_PATH];
-    int i;
     /* Source 1: Running apps */
     EnumWindows(dp_picker_enum_running, (LPARAM)ctx);
     /* Source 2: Steam Library */
@@ -1030,28 +1054,236 @@ static void dp_picker_populate(DpPickerCtx *ctx) {
     if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, SHGFP_TYPE_CURRENT, dir))) {
         dp_scan_shortcuts_dir(ctx, dir, 0, L"Desktop");
     }
+    ctx->sel = (ctx->count > 0) ? 0 : -1;
+    ctx->hover_row = -1;
+    ctx->scroll_y = 0;
+}
 
-    ctx->hImgList = ImageList_Create(dp_scale(16), dp_scale(16), ILC_COLOR32 | ILC_MASK, ctx->count + 1, 8);
-    ListView_SetImageList(ctx->hList, ctx->hImgList, LVSIL_SMALL);
+static COLORREF dp_blend(COLORREF a, COLORREF b, float t) {
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return RGB((int)(GetRValue(a) * (1.0f - t) + GetRValue(b) * t + 0.5f),
+               (int)(GetGValue(a) * (1.0f - t) + GetGValue(b) * t + 0.5f),
+               (int)(GetBValue(a) * (1.0f - t) + GetBValue(b) * t + 0.5f));
+}
 
-    for (i = 0; i < ctx->count; i++) {
-        LVITEMW lvi;
-        int img_idx = -1;
-        if (ctx->items[i].icon && ctx->hImgList) {
-            img_idx = ImageList_AddIcon(ctx->hImgList, ctx->items[i].icon);
+static COLORREF dp_readable_accent(COLORREF c, BOOL is_light) {
+    double r = (double)GetRValue(c) / 255.0;
+    double g = (double)GetGValue(c) / 255.0;
+    double b = (double)GetBValue(c) / 255.0;
+    double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (!is_light && lum < 0.45) {
+        double t = (0.48 - lum) / (1.0 - lum);
+        if (t > 0.72) t = 0.72;
+        return dp_blend(c, RGB(255, 255, 255), (float)t);
+    }
+    if (is_light && lum > 0.42) {
+        double t = (lum - 0.36) / lum;
+        if (t > 0.65) t = 0.65;
+        return dp_blend(c, RGB(17, 24, 39), (float)t);
+    }
+    return c;
+}
+
+static void dp_draw_round_rect(HDC dc, const RECT *rc, int r, COLORREF fill, COLORREF border, int bw) {
+    HBRUSH br = CreateSolidBrush(fill);
+    HPEN pen = (bw > 0) ? CreatePen(PS_SOLID, bw, border) : (HPEN)GetStockObject(NULL_PEN);
+    HGDIOBJ ob = SelectObject(dc, br);
+    HGDIOBJ op = SelectObject(dc, pen);
+    RoundRect(dc, rc->left, rc->top, rc->right, rc->bottom, r * 2, r * 2);
+    SelectObject(dc, ob);
+    SelectObject(dc, op);
+    DeleteObject(br);
+    if (bw > 0) DeleteObject(pen);
+}
+
+static int dp_picker_row_h(void) {
+    return dp_scale(34);
+}
+
+static int dp_picker_max_scroll(const DpPickerCtx *ctx) {
+    int vp_h = (ctx->rc_list.bottom - ctx->rc_list.top) - dp_scale(8);
+    int tot = ctx->count * dp_picker_row_h();
+    return (tot > vp_h) ? (tot - vp_h) : 0;
+}
+
+static void dp_picker_ensure_visible(DpPickerCtx *ctx) {
+    int rh = dp_picker_row_h();
+    int vp_h = (ctx->rc_list.bottom - ctx->rc_list.top) - dp_scale(8);
+    int top_y, bot_y, ms;
+    if (ctx->sel < 0 || ctx->sel >= ctx->count) return;
+    top_y = ctx->sel * rh;
+    bot_y = top_y + rh;
+    if (top_y < ctx->scroll_y) ctx->scroll_y = top_y;
+    else if (bot_y > ctx->scroll_y + vp_h) ctx->scroll_y = bot_y - vp_h;
+    ms = dp_picker_max_scroll(ctx);
+    if (ctx->scroll_y < 0) ctx->scroll_y = 0;
+    if (ctx->scroll_y > ms) ctx->scroll_y = ms;
+}
+
+static void dp_picker_layout(DpPickerCtx *ctx, int cw, int ch) {
+    int pad = dp_scale(16);
+    int btn_h = dp_scale(32);
+    int btn_y = ch - pad - btn_h;
+    SetRect(&ctx->rc_list, pad, dp_scale(46), cw - pad, btn_y - dp_scale(12));
+    SetRect(&ctx->rc_browse, pad, btn_y, pad + dp_scale(100), btn_y + btn_h);
+    SetRect(&ctx->rc_add, cw - pad - dp_scale(88), btn_y, cw - pad, btn_y + btn_h);
+    SetRect(&ctx->rc_cancel, ctx->rc_add.left - dp_scale(8) - dp_scale(86), btn_y, ctx->rc_add.left - dp_scale(8), btn_y + btn_h);
+}
+
+static void dp_picker_accept_sel(DpPickerCtx *ctx) {
+    if (ctx->sel >= 0 && ctx->sel < ctx->count) {
+        const DpPickerItem *it = &ctx->items[ctx->sel];
+        wcsncpy(ctx->out_entry->exe_name, it->exe_name, HUB_MAX_APPNAME - 1);
+        wcsncpy(ctx->out_entry->display_name, it->display_name, HUB_MAX_APPNAME - 1);
+        wcsncpy(ctx->out_entry->icon_path, it->exe_path, MAX_PATH - 1);
+        ctx->accepted = TRUE;
+        DestroyWindow(ctx->hwnd);
+    }
+}
+
+static void dp_picker_browse(DpPickerCtx *ctx) {
+    WCHAR file_buf[MAX_PATH];
+    OPENFILENAMEW ofn;
+    ZeroMemory(file_buf, sizeof(file_buf));
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = ctx->hwnd;
+    ofn.lpstrFilter = L"Applications (*.exe)\0*.exe\0";
+    ofn.lpstrFile = file_buf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn) && dp_is_valid_exe_file(file_buf)) {
+        dp_extract_exe_lower(file_buf, ctx->out_entry->exe_name);
+        dp_clean_display_name(file_buf, ctx->out_entry->display_name);
+        wcsncpy(ctx->out_entry->icon_path, file_buf, MAX_PATH - 1);
+        ctx->accepted = TRUE;
+        DestroyWindow(ctx->hwnd);
+    }
+}
+
+static void dp_picker_paint(DpPickerCtx *ctx, HDC out_dc) {
+    RECT cr, tr, br;
+    HDC dc;
+    HBRUSH bg_br;
+    HGDIOBJ old_f;
+    COLORREF ra;
+    int rh = dp_picker_row_h();
+    int i, ms, saved;
+
+    GetClientRect(ctx->hwnd, &cr);
+    if (cr.right <= 0 || cr.bottom <= 0) return;
+    if (!ctx->bb_dc || ctx->bb_w != cr.right || ctx->bb_h != cr.bottom) {
+        if (ctx->bb_dc) {
+            if (ctx->bb_old) SelectObject(ctx->bb_dc, ctx->bb_old);
+            DeleteDC(ctx->bb_dc);
         }
-        ZeroMemory(&lvi, sizeof(lvi));
-        lvi.mask = LVIF_TEXT | LVIF_PARAM | (img_idx >= 0 ? LVIF_IMAGE : 0);
-        lvi.iItem = i;
-        lvi.pszText = ctx->items[i].display_name;
-        lvi.iImage = img_idx;
-        lvi.lParam = i;
-        ListView_InsertItem(ctx->hList, &lvi);
-        ListView_SetItemText(ctx->hList, i, 1, ctx->items[i].source);
+        if (ctx->bb_bmp) DeleteObject(ctx->bb_bmp);
+        ctx->bb_dc = CreateCompatibleDC(out_dc);
+        ctx->bb_bmp = CreateCompatibleBitmap(out_dc, cr.right, cr.bottom);
+        ctx->bb_old = SelectObject(ctx->bb_dc, ctx->bb_bmp);
+        ctx->bb_w = cr.right;
+        ctx->bb_h = cr.bottom;
     }
-    if (ctx->count > 0) {
-        ListView_SetItemState(ctx->hList, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+
+    dc = ctx->bb_dc;
+    dp_picker_layout(ctx, cr.right, cr.bottom);
+    ra = dp_readable_accent(ctx->accent, ctx->is_light);
+
+    bg_br = CreateSolidBrush(ctx->pal.canvas);
+    FillRect(dc, &cr, bg_br);
+    DeleteObject(bg_br);
+
+    SetBkMode(dc, TRANSPARENT);
+    old_f = SelectObject(dc, ctx->hFontSmall);
+    SetTextColor(dc, ctx->pal.muted);
+    SetRect(&tr, dp_scale(16), dp_scale(14), cr.right - dp_scale(16), dp_scale(38));
+    DrawTextW(dc, dp_tr(L"Select an app or game for high refresh rate",
+                        L"Pilih aplikasi atau gim untuk refresh rate tinggi"),
+              -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+
+    /* Rounded card list container */
+    dp_draw_round_rect(dc, &ctx->rc_list, dp_scale(10), ctx->pal.card, ctx->pal.border, 1);
+
+    if (ctx->count == 0) {
+        SelectObject(dc, ctx->hFont);
+        SetTextColor(dc, ctx->pal.muted);
+        DrawTextW(dc, dp_tr(L"No apps found. Use Browse to select manually.",
+                            L"Tidak ada aplikasi ditemukan. Gunakan Pilih untuk mencari manual."),
+                  -1, &ctx->rc_list, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    } else {
+        int list_inner_top = ctx->rc_list.top + dp_scale(4);
+        int list_inner_bot = ctx->rc_list.bottom - dp_scale(4);
+        int list_inner_l = ctx->rc_list.left + dp_scale(4);
+        int list_inner_r = ctx->rc_list.right - dp_scale(10);
+        saved = SaveDC(dc);
+        IntersectClipRect(dc, ctx->rc_list.left + 1, list_inner_top, ctx->rc_list.right - 1, list_inner_bot);
+        for (i = 0; i < ctx->count; i++) {
+            int ry = list_inner_top + i * rh - ctx->scroll_y;
+            RECT row;
+            if (ry + rh <= list_inner_top || ry >= list_inner_bot) continue;
+            SetRect(&row, list_inner_l, ry + dp_scale(1), list_inner_r, ry + rh - dp_scale(1));
+            if (i == ctx->sel) {
+                COLORREF sel_fill = dp_blend(ctx->pal.card, ra, ctx->is_light ? 0.14f : 0.18f);
+                dp_draw_round_rect(dc, &row, dp_scale(7), sel_fill, ra, 1);
+            } else if (i == ctx->hover_row) {
+                dp_draw_round_rect(dc, &row, dp_scale(7), ctx->pal.hover, ctx->pal.hover, 0);
+            }
+            if (ctx->items[i].icon) {
+                DrawIconEx(dc, row.left + dp_scale(8), ry + (rh - dp_scale(16)) / 2,
+                           ctx->items[i].icon, dp_scale(16), dp_scale(16), 0, NULL, DI_NORMAL);
+            }
+            SelectObject(dc, i == ctx->sel ? ctx->hFontMed : ctx->hFont);
+            SetTextColor(dc, ctx->pal.text);
+            SetRect(&tr, row.left + dp_scale(32), ry, row.right - dp_scale(86), ry + rh);
+            DrawTextW(dc, ctx->items[i].display_name, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            SelectObject(dc, ctx->hFontSmall);
+            SetTextColor(dc, ctx->pal.muted);
+            SetRect(&tr, row.right - dp_scale(82), ry, row.right - dp_scale(8), ry + rh);
+            DrawTextW(dc, ctx->items[i].source, -1, &tr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        }
+        RestoreDC(dc, saved);
+
+        ms = dp_picker_max_scroll(ctx);
+        if (ms > 0) {
+            int vp_h = list_inner_bot - list_inner_top;
+            int tot_h = ctx->count * rh;
+            int th_h = MulDiv(vp_h, vp_h, tot_h);
+            int ty;
+            RECT sb;
+            if (th_h < dp_scale(22)) th_h = dp_scale(22);
+            ty = list_inner_top + MulDiv(ctx->scroll_y, vp_h - th_h, ms);
+            SetRect(&sb, ctx->rc_list.right - dp_scale(7), ty + dp_scale(2), ctx->rc_list.right - dp_scale(3), ty + th_h - dp_scale(2));
+            dp_draw_round_rect(dc, &sb, dp_scale(2), dp_blend(ctx->pal.border, ctx->pal.muted, 0.5f), ctx->pal.border, 0);
+        }
     }
+
+    /* Footer custom buttons */
+    br = ctx->rc_browse;
+    dp_draw_round_rect(dc, &br, dp_scale(7),
+                       ctx->hover_btn == 1 ? ctx->pal.hover : ctx->pal.ctrl,
+                       ctx->hover_btn == 1 ? dp_blend(ctx->pal.border, ctx->pal.muted, 0.35f) : ctx->pal.border, 1);
+    SelectObject(dc, ctx->hFont);
+    SetTextColor(dc, ctx->pal.text);
+    DrawTextW(dc, dp_tr(L"Browse...", L"Pilih..."), -1, &br, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+    br = ctx->rc_cancel;
+    dp_draw_round_rect(dc, &br, dp_scale(7),
+                       ctx->hover_btn == 2 ? ctx->pal.hover : ctx->pal.ctrl,
+                       ctx->hover_btn == 2 ? dp_blend(ctx->pal.border, ctx->pal.muted, 0.35f) : ctx->pal.border, 1);
+    SetTextColor(dc, ctx->pal.muted);
+    DrawTextW(dc, dp_tr(L"Cancel", L"Batal"), -1, &br, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+    br = ctx->rc_add;
+    dp_draw_round_rect(dc, &br, dp_scale(7),
+                       dp_blend(ctx->pal.card, ra, ctx->hover_btn == 3 ? 0.28f : 0.18f),
+                       ra, 1);
+    SelectObject(dc, ctx->hFontMed);
+    SetTextColor(dc, ctx->pal.text);
+    DrawTextW(dc, dp_tr(L"Add", L"Tambah"), -1, &br, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+    SelectObject(dc, old_f);
+    BitBlt(out_dc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
 }
 
 static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1059,100 +1291,125 @@ static LRESULT CALLBACK dp_picker_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     switch (msg) {
     case WM_CREATE: {
         CREATESTRUCTW *cs = (CREATESTRUCTW *)lp;
-        LVCOLUMNW col;
+        RECT cr;
         ctx = (DpPickerCtx *)cs->lpCreateParams;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)ctx);
         ctx->hwnd = hwnd;
-
-        ctx->hList = CreateWindowExW(
-            0, WC_LISTVIEWW, L"",
-            WS_CHILD | WS_VISIBLE | WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER,
-            dp_scale(16), dp_scale(48), dp_scale(368), dp_scale(286),
-            hwnd, (HMENU)1001, GetModuleHandleW(NULL), NULL);
-        ListView_SetExtendedListViewStyle(ctx->hList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-        ListView_SetBkColor(ctx->hList, ctx->pal.card);
-        ListView_SetTextBkColor(ctx->hList, ctx->pal.card);
-        ListView_SetTextColor(ctx->hList, ctx->pal.text);
-        SendMessageW(ctx->hList, WM_SETFONT, (WPARAM)ctx->hFont, TRUE);
-
-        ZeroMemory(&col, sizeof(col));
-        col.mask = LVCF_WIDTH;
-        col.cx = dp_scale(260);
-        ListView_InsertColumn(ctx->hList, 0, &col);
-        col.cx = dp_scale(88);
-        ListView_InsertColumn(ctx->hList, 1, &col);
-
-        ctx->hBtnBrowse = CreateWindowExW(0, L"BUTTON", dp_tr(L"Browse...", L"Pilih..."),
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            dp_scale(16), dp_scale(346), dp_scale(92), dp_scale(30),
-            hwnd, (HMENU)1002, GetModuleHandleW(NULL), NULL);
-        ctx->hBtnCancel = CreateWindowExW(0, L"BUTTON", dp_tr(L"Cancel", L"Batal"),
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            dp_scale(204), dp_scale(346), dp_scale(86), dp_scale(30),
-            hwnd, (HMENU)1003, GetModuleHandleW(NULL), NULL);
-        ctx->hBtnAdd = CreateWindowExW(0, L"BUTTON", dp_tr(L"Add", L"Tambah"),
-            WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-            dp_scale(298), dp_scale(346), dp_scale(86), dp_scale(30),
-            hwnd, (HMENU)1004, GetModuleHandleW(NULL), NULL);
-        SendMessageW(ctx->hBtnBrowse, WM_SETFONT, (WPARAM)ctx->hFont, TRUE);
-        SendMessageW(ctx->hBtnCancel, WM_SETFONT, (WPARAM)ctx->hFont, TRUE);
-        SendMessageW(ctx->hBtnAdd, WM_SETFONT, (WPARAM)ctx->hFontBold, TRUE);
-
+        GetClientRect(hwnd, &cr);
+        dp_picker_layout(ctx, cr.right, cr.bottom);
         dp_picker_populate(ctx);
         return 0;
     }
+    case WM_ERASEBKGND:
+        return 1;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hwnd, &ps);
-        RECT cr, tr;
-        GetClientRect(hwnd, &cr);
-        FillRect(hdc, &cr, ctx->hBgBrush);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, ctx->pal.muted);
-        SelectObject(hdc, ctx->hFont);
-        tr = (RECT){ dp_scale(16), dp_scale(14), cr.right - dp_scale(16), dp_scale(40) };
-        DrawTextW(hdc, dp_tr(L"Select a game or app to run at high refresh rate",
-                             L"Pilih gim atau aplikasi untuk laju penyegaran tinggi"),
-                  -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        if (ctx) dp_picker_paint(ctx, hdc);
         EndPaint(hwnd, &ps);
         return 0;
     }
-    case WM_NOTIFY:
-        if (((NMHDR *)lp)->idFrom == 1001 && ((NMHDR *)lp)->code == NM_DBLCLK) {
-            PostMessageW(hwnd, WM_COMMAND, 1004, 0);
+    case WM_SETCURSOR:
+        if (ctx && LOWORD(lp) == HTCLIENT && (ctx->hover_btn > 0 || ctx->hover_row >= 0)) {
+            SetCursor(LoadCursorW(NULL, IDC_HAND));
+            return TRUE;
         }
         break;
-    case WM_COMMAND:
-        if (LOWORD(wp) == 1002) {
-            /* Source 4: Manual Browse .exe */
-            WCHAR file_buf[MAX_PATH];
-            OPENFILENAMEW ofn;
-            ZeroMemory(file_buf, sizeof(file_buf));
-            ZeroMemory(&ofn, sizeof(ofn));
-            ofn.lStructSize = sizeof(ofn);
-            ofn.hwndOwner = hwnd;
-            ofn.lpstrFilter = L"Applications (*.exe)\0*.exe\0";
-            ofn.lpstrFile = file_buf;
-            ofn.nMaxFile = MAX_PATH;
-            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-            if (GetOpenFileNameW(&ofn) && dp_is_valid_exe_file(file_buf)) {
-                dp_extract_exe_lower(file_buf, ctx->out_entry->exe_name);
-                dp_clean_display_name(file_buf, ctx->out_entry->display_name);
-                wcsncpy(ctx->out_entry->icon_path, file_buf, MAX_PATH - 1);
-                ctx->accepted = TRUE;
-                DestroyWindow(hwnd);
+    case WM_MOUSEMOVE:
+        if (ctx) {
+            POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+            int nr = -1, nb = 0;
+            TRACKMOUSEEVENT tme;
+            ZeroMemory(&tme, sizeof(tme));
+            tme.cbSize = sizeof(tme);
+            tme.dwFlags = TME_LEAVE;
+            tme.hwndTrack = hwnd;
+            TrackMouseEvent(&tme);
+            if (PtInRect(&ctx->rc_browse, pt)) nb = 1;
+            else if (PtInRect(&ctx->rc_cancel, pt)) nb = 2;
+            else if (PtInRect(&ctx->rc_add, pt)) nb = 3;
+            else if (PtInRect(&ctx->rc_list, pt)) {
+                int rel = pt.y - (ctx->rc_list.top + dp_scale(4)) + ctx->scroll_y;
+                if (rel >= 0) {
+                    int idx = rel / dp_picker_row_h();
+                    if (idx >= 0 && idx < ctx->count) nr = idx;
+                }
             }
-        } else if (LOWORD(wp) == 1003) {
-            DestroyWindow(hwnd);
-        } else if (LOWORD(wp) == 1004) {
-            int sel = ListView_GetNextItem(ctx->hList, -1, LVNI_SELECTED);
-            if (sel >= 0 && sel < ctx->count) {
-                const DpPickerItem *it = &ctx->items[sel];
-                wcsncpy(ctx->out_entry->exe_name, it->exe_name, HUB_MAX_APPNAME - 1);
-                wcsncpy(ctx->out_entry->display_name, it->display_name, HUB_MAX_APPNAME - 1);
-                wcsncpy(ctx->out_entry->icon_path, it->exe_path, MAX_PATH - 1);
-                ctx->accepted = TRUE;
-                DestroyWindow(hwnd);
+            if (nr != ctx->hover_row || nb != ctx->hover_btn) {
+                ctx->hover_row = nr;
+                ctx->hover_btn = nb;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+        }
+        return 0;
+    case WM_MOUSELEAVE:
+        if (ctx && (ctx->hover_row != -1 || ctx->hover_btn != 0)) {
+            ctx->hover_row = -1;
+            ctx->hover_btn = 0;
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+        return 0;
+    case WM_MOUSEWHEEL:
+        if (ctx) {
+            int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            int ms = dp_picker_max_scroll(ctx);
+            int ns = ctx->scroll_y - (delta / 2);
+            if (ns < 0) ns = 0;
+            if (ns > ms) ns = ms;
+            if (ns != ctx->scroll_y) {
+                ctx->scroll_y = ns;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+        }
+        return 0;
+    case WM_LBUTTONDOWN:
+        if (ctx) {
+            POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+            if (PtInRect(&ctx->rc_browse, pt)) { dp_picker_browse(ctx); return 0; }
+            if (PtInRect(&ctx->rc_cancel, pt)) { DestroyWindow(hwnd); return 0; }
+            if (PtInRect(&ctx->rc_add, pt)) { dp_picker_accept_sel(ctx); return 0; }
+            if (PtInRect(&ctx->rc_list, pt)) {
+                int rel = pt.y - (ctx->rc_list.top + dp_scale(4)) + ctx->scroll_y;
+                if (rel >= 0) {
+                    int idx = rel / dp_picker_row_h();
+                    if (idx >= 0 && idx < ctx->count) {
+                        ctx->sel = idx;
+                        InvalidateRect(hwnd, NULL, FALSE);
+                    }
+                }
+            }
+        }
+        return 0;
+    case WM_LBUTTONDBLCLK:
+        if (ctx) {
+            POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+            if (PtInRect(&ctx->rc_list, pt)) {
+                int rel = pt.y - (ctx->rc_list.top + dp_scale(4)) + ctx->scroll_y;
+                if (rel >= 0) {
+                    int idx = rel / dp_picker_row_h();
+                    if (idx >= 0 && idx < ctx->count) {
+                        ctx->sel = idx;
+                        dp_picker_accept_sel(ctx);
+                    }
+                }
+            }
+        }
+        return 0;
+    case WM_KEYDOWN:
+        if (ctx) {
+            if (wp == VK_ESCAPE) { DestroyWindow(hwnd); return 0; }
+            if (wp == VK_RETURN) { dp_picker_accept_sel(ctx); return 0; }
+            if (wp == VK_DOWN && ctx->count > 0) {
+                ctx->sel = (ctx->sel + 1 < ctx->count) ? ctx->sel + 1 : ctx->count - 1;
+                dp_picker_ensure_visible(ctx);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (wp == VK_UP && ctx->count > 0) {
+                ctx->sel = (ctx->sel > 0) ? ctx->sel - 1 : 0;
+                dp_picker_ensure_visible(ctx);
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
             }
         }
         return 0;
@@ -1181,19 +1438,25 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
     if (!out_entry) return FALSE;
     ZeroMemory(out_entry, sizeof(*out_entry));
     ZeroMemory(&ctx, sizeof(ctx));
+    ZeroMemory(&msg, sizeof(msg));
     ctx.cap = DP_MAX_PICKER_ITEMS;
     ctx.items = (DpPickerItem *)calloc((size_t)ctx.cap, sizeof(DpPickerItem));
     if (!ctx.items) return FALSE;
     ctx.out_entry = out_entry;
+    ctx.sel = -1;
+    ctx.hover_row = -1;
+    ctx.is_light = light;
+    ctx.accent = hub_get_accent();
     hub_get_palette(&ctx.pal);
-    ctx.hBgBrush = CreateSolidBrush(ctx.pal.canvas);
-    ctx.hCardBrush = CreateSolidBrush(ctx.pal.card);
-    ctx.hFont = CreateFontW(-MulDiv(9, (int)hub_get_dpi(), 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    ctx.hFont = CreateFontW(-dp_scale(12), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                            DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    ctx.hFontBold = CreateFontW(-MulDiv(9, (int)hub_get_dpi(), 72), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+                            DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
+    ctx.hFontMed = CreateFontW(-dp_scale(12), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
+                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                               DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
+    ctx.hFontSmall = CreateFontW(-dp_scale(11), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
 
     ZeroMemory(&wc, sizeof(wc));
     wc.cbSize = sizeof(wc);
@@ -1201,14 +1464,15 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
     wc.hInstance = GetModuleHandleW(NULL);
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.lpszClassName = DP_PICKER_CLASS;
+    wc.style = CS_DBLCLKS;
     RegisterClassExW(&wc);
 
-    wr = (RECT){ 0, 0, dp_scale(400), dp_scale(392) };
+    wr = (RECT){ 0, 0, dp_scale(404), dp_scale(400) };
     AdjustWindowRectEx(&wr, style, FALSE, 0);
     GetWindowRect(parent, &pr);
 
-    hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, DP_PICKER_CLASS,
-                           dp_tr(L"Add 144Hz App", L"Tambah Aplikasi 144Hz"),
+    hwnd = CreateWindowExW(0, DP_PICKER_CLASS,
+                           dp_tr(L"Add 144 Hz App", L"Tambah Aplikasi 144 Hz"),
                            style,
                            pr.left + ((pr.right - pr.left) - (wr.right - wr.left)) / 2,
                            pr.top + ((pr.bottom - pr.top) - (wr.bottom - wr.top)) / 2,
@@ -1221,10 +1485,6 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);
         while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-            if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
-                DestroyWindow(hwnd);
-                continue;
-            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -1232,16 +1492,19 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
         SetForegroundWindow(parent);
     }
 
-    /* Immediately free ALL picker icons, image lists, GDI brushes/fonts, and heap items */
-    if (ctx.hImgList) ImageList_Destroy(ctx.hImgList);
+    /* Immediately free ALL picker icons, backbuffer, GDI fonts, and heap items */
+    if (ctx.bb_dc) {
+        if (ctx.bb_old) SelectObject(ctx.bb_dc, ctx.bb_old);
+        DeleteDC(ctx.bb_dc);
+    }
+    if (ctx.bb_bmp) DeleteObject(ctx.bb_bmp);
     for (i = 0; i < ctx.count; i++) {
         if (ctx.items[i].icon) DestroyIcon(ctx.items[i].icon);
     }
     free(ctx.items);
-    if (ctx.hBgBrush) DeleteObject(ctx.hBgBrush);
-    if (ctx.hCardBrush) DeleteObject(ctx.hCardBrush);
     if (ctx.hFont) DeleteObject(ctx.hFont);
-    if (ctx.hFontBold) DeleteObject(ctx.hFontBold);
+    if (ctx.hFontMed) DeleteObject(ctx.hFontMed);
+    if (ctx.hFontSmall) DeleteObject(ctx.hFontSmall);
 
     return ctx.accepted;
 }
@@ -1260,6 +1523,7 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
     if (GetSystemPowerStatus(&sps)) {
         g_dp.last_ac_status = (int)sps.ACLineStatus;
         g_dp.last_charging = ((sps.BatteryFlag & BATTERY_FLAG_CHARGING) != 0);
+        g_dp.last_saver_on = ((sps.SystemStatusFlag & 1) != 0);
     }
 
     if (g_dp.cfg && g_dp.cfg->dimmer_enabled && g_dp.cfg->dimmer_pct > 0) {

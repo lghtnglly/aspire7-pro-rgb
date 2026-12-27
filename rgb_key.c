@@ -34,6 +34,7 @@ static const GUID kGUID_ACDC_POWER_SOURCE =
 #define TIMER_OSD_HOLD_ID   3
 #define TIMER_OSD_FADE_ID   4
 #define TIMER_HK_RETRY_ID   5
+#define TIMER_BOOT_SETTLE_ID 6
 
 #define TRAY_UID            1
 #define IDM_OPEN            100
@@ -118,7 +119,7 @@ enum {
     STR_ST_LOW_BATT, STR_ST_ALERT,
 
     STR_DIMMER_TITLE, STR_DIMMER_LEVEL, STR_DIMMER_HINT,
-    STR_DIMMER_ON, STR_DIMMER_OFF, STR_DIMMER_BACKEND_GAMMA,
+    STR_DIMMER_ON, STR_DIMMER_OFF,
     STR_RR_TITLE, STR_TARGET_MON, STR_DEFAULT_60, STR_AC_ONLY_144,
     STR_ADD_APP, STR_WHITELIST_EMPTY, STR_RR_HINT, STR_RR_MANUAL,
 
@@ -188,14 +189,13 @@ static const WCHAR *kStr[STR_COUNT][2] = {
 
     { L"Extra Dimmer",                     L"Peredup Ekstra" },
     { L"Dimmer level",                     L"Tingkat peredup" },
-    { L"%ls / %ls / %ls  ·  Middle-click tray", L"%ls / %ls / %ls  ·  Klik tengah ikon baki" },
+    { L"%ls / %ls / %ls",                  L"%ls / %ls / %ls" },
     { L"On",                               L"Aktif" },
     { L"Off",                              L"Mati" },
-    { L"Hardware ramp",                    L"Ramp perangkat keras" },
     { L"Smart Refresh Rate",               L"Refresh Rate Pintar" },
     { L"Target monitor",                   L"Monitor target" },
     { L"Default 60 Hz",                    L"Standar 60 Hz" },
-    { L"Auto high rate only on charger",   L"Otomatis tinggi hanya saat mengisi daya" },
+    { L"144 Hz only while charging",       L"144 Hz hanya saat mengisi daya" },
     { L"Add App",                          L"Tambah Aplikasi" },
     { L"No applications added yet.",       L"Belum ada aplikasi ditambahkan." },
     { L"%ls toggles refresh rate.",        L"%ls menukar refresh rate." },
@@ -209,9 +209,9 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Language",                         L"Bahasa" },
     { L"Behavior",                         L"Perilaku" },
     { L"Start with Windows",               L"Mulai bersama Windows" },
-    { L"Restore mode after sleep",         L"Pulihkan mode setelah tidur" },
-    { L"Close hides to tray",              L"Tutup menyembunyikan ke baki" },
-    { L"On-screen display (OSD)",          L"Tampilan di layar (OSD)" },
+    { L"Restore after sleep",              L"Pulihkan setelah tidur" },
+    { L"Minimize to tray on close",        L"Sembunyikan ke baki saat ditutup" },
+    { L"On-screen indicator",              L"Indikator di layar" },
     { L"Idle backlight",                   L"Lampu saat diam" },
     { L"Disabled",                         L"Nonaktif" },
     { L"Auto-Dim",                         L"Redup" },
@@ -225,10 +225,10 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Gentle power cap for daily use.",  L"Batas daya seimbang untuk pemakaian harian." },
     { L"Full brightness output allowed.",  L"Kecerahan penuh diizinkan." },
     { L"Smart Battery Alerts",             L"Notifikasi Baterai Pintar" },
-    { L"Low battery auto-off",             L"Mati otomatis saat baterai rendah" },
-    { L"Active threshold",                 L"Batas aktif" },
-    { L"Battery saver yellow pulse",       L"Kedip kuning saat hemat baterai" },
-    { L"Full charge green pulse",          L"Kedip hijau saat pengisian penuh" },
+    { L"Low battery auto-off",             L"Mati otomatis saat baterai lemah" },
+    { L"Low battery level",                L"Batas baterai lemah" },
+    { L"Battery saver alert",              L"Peringatan hemat baterai" },
+    { L"Full charge alert",                L"Peringatan baterai penuh" },
     { L"Keyboard Shortcuts",               L"Pintasan Keyboard" },
     { L"Brightness",                       L"Kecerahan" },
     { L"Color slot",                       L"Slot warna" },
@@ -255,7 +255,7 @@ static const WCHAR *kStr[STR_COUNT][2] = {
     { L"Downloading...",                   L"Mengunduh..." },
     { L"Aspire 7 Pro Hub",                 L"Aspire 7 Pro Hub" },
     { L"Version %ls is available.",        L"Versi %ls telah tersedia." },
-    { L"Close hides to tray",              L"Tutup menyembunyikan ke baki" },
+    { L"Minimize to tray on close",        L"Sembunyikan ke baki saat ditutup" },
     { L"Exit",                             L"Keluar" },
     { L"Open",                             L"Buka" },
     { L"Toggle Extra Dimmer",              L"Aktif/Matikan Peredup" },
@@ -347,6 +347,8 @@ typedef struct AppState {
     float picker_hue, picker_sat;
     int scroll_y;
     int disp_scroll_y;
+    int upd_scroll_y;
+    int upd_content_h;
     int recording_hk;
     int hk_ok[HUB_HK_COUNT];
     int hk_retried;
@@ -470,7 +472,8 @@ UINT hub_get_dpi(void)        { return g_app.dpi ? g_app.dpi : 96; }
 COLORREF hub_get_accent(void) {
     unsigned char r = 0, g = 0, b = 0;
     if (g_app.alert_kind == HUB_ALERT_SAVER_YELLOW) return RGB(255, 214, 0);
-    if (g_app.alert_kind == HUB_ALERT_FULL_GREEN)   return RGB(0, 230, 118);
+    if (g_app.alert_kind == HUB_ALERT_FULL_GREEN || g_app.alert_kind == HUB_ALERT_CHARGING_GREEN) return RGB(0, 230, 118);
+    if (g_app.alert_kind == HUB_ALERT_LOW_BATT_RED) return RGB(255, 45, 45);
     if (g_app.cfg.mode == HUB_MODE_OFF || g_app.idle_state == HUB_IDLE_STATE_OFF || g_app.low_batt_off)
         return RGB(131, 184, 26); /* Brand lime #83B81A when RGB is off */
     if (g_app.cfg.mode == HUB_MODE_RAINBOW || g_app.cfg.mode == HUB_MODE_AMBIENT ||
@@ -1097,8 +1100,14 @@ static void sanitize_release_notes(const char *src, char *dst, size_t cap) {
         while (*ls == ' ' || *ls == '\t') ls++;
         if (*ls == '\0') { if (!prev_blank && j + 2 < cap) { dst[j++] = '\n'; prev_blank = 1; } continue; }
         if (strncmp(ls, "---", 3) == 0 && (ls[3] == '\0' || ls[3] == '-')) continue;
-        if (*ls == '#') { while (*ls == '#' || *ls == ' ' || *ls == '\t') ls++; }
-        else if ((ls[0] == '-' || ls[0] == '*') && ls[1] == ' ') { is_bullet = 1; ls += 2; }
+        if (*ls == '#') {
+            if (j > 0 && !prev_blank && j + 2 < cap) { dst[j++] = '\n'; }
+            while (*ls == '#' || *ls == ' ' || *ls == '\t') ls++;
+        } else if ((ls[0] == '-' || ls[0] == '*') && ls[1] == ' ') {
+            if (j > 0 && !prev_blank && j + 2 < cap) { dst[j++] = '\n'; }
+            is_bullet = 1;
+            ls += 2;
+        }
         if (is_bullet && j + 5 < cap) { dst[j++] = '\xE2'; dst[j++] = '\x80'; dst[j++] = '\xA2'; dst[j++] = ' '; }
         while (*ls && j + 2 < cap) { if (*ls == '*' || *ls == '`') { ls++; continue; } dst[j++] = *ls++; }
         while (j > 0 && (dst[j - 1] == ' ' || dst[j - 1] == '\t')) j--;
@@ -1491,16 +1500,17 @@ void hub_enter_low_batt_off(void) {
     if (g_app.low_batt_off) return;
     g_app.low_batt_off = 1;
     g_app.low_batt_saved_mode = g_app.cfg.mode;
-    g_app.alert_kind = HUB_ALERT_NONE;
+    g_app.alert_kind = HUB_ALERT_LOW_BATT_RED;
+    g_app.idle_state = HUB_IDLE_STATE_ACTIVE;
     audio_stop();
     ambient_stop();
-    set_frame_timer(0);
-    ec_led_idle_sleep();
-    g_app.idle_sleep_tick = GetTickCount64();
+    QueryPerformanceCounter(&g_app.alert_start);
+    QueryPerformanceCounter(&g_app.last_tick_qpc);
+    ec_gate_on_dark();
+    set_frame_timer(HUB_FRAME_MS);
     g_app.status_text = tr(STR_ST_LOW_BATT);
     sync_raw_input_registration();
     update_tray_icon();
-    trim_memory();
     if (g_app.hwnd && IsWindowVisible(g_app.hwnd)) InvalidateRect(g_app.hwnd, NULL, FALSE);
 }
 
@@ -1530,9 +1540,11 @@ void hub_exit_low_batt_off(void) {
 }
 
 void hub_trigger_rgb_alert(int alert_kind) {
-    /* Priority 1 always wins: NEVER blink during Low Battery Auto-OFF! */
+    /* Priority 1 always wins: NEVER interrupt Low Battery Auto-OFF! */
     if (g_app.low_batt_off || display_power_is_low_batt_off()) return;
-    if (alert_kind != HUB_ALERT_SAVER_YELLOW && alert_kind != HUB_ALERT_FULL_GREEN) return;
+    if (alert_kind != HUB_ALERT_SAVER_YELLOW &&
+        alert_kind != HUB_ALERT_FULL_GREEN &&
+        alert_kind != HUB_ALERT_CHARGING_GREEN) return;
     if (g_app.alert_kind == HUB_ALERT_NONE) g_app.alert_restore_mode = g_app.cfg.mode;
     g_app.alert_kind = alert_kind;
     QueryPerformanceCounter(&g_app.alert_start);
@@ -1565,10 +1577,40 @@ static void on_frame_tick(void) {
     g_app.last_tick_qpc = now_qpc;
     if (dt_s < 0.0f || dt_s > 0.25f) dt_s = (float)HUB_FRAME_MS / 1000.0f;
 
-    /* Priority 2: Smart Battery RGB Alert (3x smooth sine pulses, ~1.3s/pulse) */
+    /* Priority 1: Low Battery Red pulse (3x) -> slow fade-out (1.5s) -> OFF */
+    if (g_app.alert_kind == HUB_ALERT_LOW_BATT_RED) {
+        double elapsed_s = (double)(now_qpc.QuadPart - g_app.alert_start.QuadPart) / (double)g_app.qpc_freq.QuadPart;
+        const double pulse_end = 3.6;
+        const double total_s   = 5.1;
+        if (elapsed_s >= total_s) {
+            g_app.alert_kind = HUB_ALERT_NONE;
+            ec_led_idle_sleep();
+            g_app.idle_sleep_tick = GetTickCount64();
+            set_frame_timer(0);
+            sync_raw_input_registration();
+            trim_memory();
+            if (g_app.hwnd && IsWindowVisible(g_app.hwnd)) InvalidateRect(g_app.hwnd, NULL, FALSE);
+            return;
+        }
+        if (elapsed_s < pulse_end) {
+            double phase = fmod(elapsed_s, 1.2) / 1.2;
+            double wave = pow(0.5 * (1.0 - cos(phase * 2.0 * M_PI)), 1.4);
+            /* End on a dim red peak so the slow fade-out flows seamlessly */
+            if (elapsed_s > 3.0) wave = 0.5 + 0.5 * wave;
+            rgb_scale_calibrated(255, 0, 0, 90, wave, &r, &g, &b);
+        } else {
+            double ft = 1.0 - (elapsed_s - pulse_end) / (total_s - pulse_end);
+            if (ft < 0.0) ft = 0.0;
+            rgb_scale_calibrated(255, 0, 0, 90, 0.5 * ft * ft, &r, &g, &b);
+        }
+        ec_send_rgb(r, g, b, 0);
+        return;
+    }
+
+    /* Priority 2: Smart Battery RGB Alert (smooth sine pulses) */
     if (g_app.alert_kind != HUB_ALERT_NONE) {
         double elapsed_s = (double)(now_qpc.QuadPart - g_app.alert_start.QuadPart) / (double)g_app.qpc_freq.QuadPart;
-        const double total_s = 3.9;
+        double total_s = (g_app.alert_kind == HUB_ALERT_CHARGING_GREEN) ? 2.6 : 3.9;
         if (g_app.low_batt_off || display_power_is_low_batt_off()) {
             g_app.alert_kind = HUB_ALERT_NONE;
             return;
@@ -2163,7 +2205,7 @@ static void paint_display_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, COL
 
     SetRect(&rc, cx, oy + S(46), cx + cw, oy + S(64));
     gp_text(gr, hdc, tr(STR_DIMMER_LEVEL), &rc, g_app.f_small, th->muted, DT_LEFT, DT_VCENTER, FALSE);
-    swprintf(buf, 128, L"%d%%  ·  %ls", g_app.cfg.dimmer_pct, tr(STR_DIMMER_BACKEND_GAMMA));
+    swprintf(buf, 128, L"%d%%", g_app.cfg.dimmer_pct);
     gp_text(gr, hdc, buf, &rc, g_app.f_small, th->muted, DT_RIGHT, DT_VCENTER, FALSE);
     gp_slider(gr, &g_app.rc_ctrl[HIT_SLIDER_DIMMER], g_app.cfg.dimmer_pct, 0, 100, ra,
               g_app.hover_id == HIT_SLIDER_DIMMER, g_app.drag_id == HIT_SLIDER_DIMMER, g_app.cfg.dimmer_enabled, th);
@@ -2414,8 +2456,12 @@ static void paint_settings_tab(GpGraphics *gr, HDC hdc, int pad, int inner_w, CO
 static void paint_update_modal(GpGraphics *gr, HDC hdc, COLORREF accent, const HubPalette *th) {
     int pad = S(16), inner_w = S(WIN_W) - pad * 2, cpad = S(16);
     int cx = pad + cpad, cw = inner_w - cpad * 2;
-    RECT card = { pad, S(24), pad + inner_w, S(456) }, rc, box, txt;
+    RECT card = { pad, S(24), pad + inner_w, S(456) }, rc, box, txt, calc;
+    const WCHAR *notes = g_app.upd.notes[0] ? g_app.upd.notes : tr(STR_UPD_NOTES_FALLBACK);
+    int box_h, max_s, saved_dc;
+    HGDIOBJ old_f;
     WCHAR title[64];
+
     gp_round_rect(gr, &card, (REAL)S(12), th->card, readable_accent(accent), 2.0f);
     swprintf(title, 64, tr(STR_UPD_AVAIL_FMT), g_app.upd.version);
     SetRect(&rc, cx, S(40), cx + cw, S(68));
@@ -2425,9 +2471,37 @@ static void paint_update_modal(GpGraphics *gr, HDC hdc, COLORREF accent, const H
     SetRect(&rc, cx, S(98), cx + cw, S(118));
     gp_text(gr, hdc, tr(STR_UPD_WHATS_NEW), &rc, g_app.f_label, th->text, DT_LEFT, DT_VCENTER, FALSE);
     SetRect(&box, cx, S(124), cx + cw, S(396));
-    SetRect(&txt, cx + S(12), S(134), cx + cw - S(12), S(386));
     gp_round_rect(gr, &box, (REAL)S(8), th->canvas, th->border, 1.0f);
-    gp_text(gr, hdc, g_app.upd.notes[0] ? g_app.upd.notes : tr(STR_UPD_NOTES_FALLBACK), &txt, g_app.f_small, th->muted, DT_LEFT, DT_TOP, TRUE);
+
+    /* Measure total wrapped height for smooth scrolling */
+    box_h = (box.bottom - S(10)) - (box.top + S(10));
+    SetRect(&calc, box.left + S(12), 0, box.right - S(16), 0);
+    old_f = SelectObject(hdc, g_app.f_small);
+    DrawTextW(hdc, notes, -1, &calc, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_CALCRECT);
+    SelectObject(hdc, old_f);
+    g_app.upd_content_h = calc.bottom - calc.top;
+    max_s = (g_app.upd_content_h > box_h) ? (g_app.upd_content_h - box_h) : 0;
+    g_app.upd_scroll_y = hub_clamp_int(g_app.upd_scroll_y, 0, max_s);
+
+    GdipFlush(gr, FlushIntentionSync);
+    saved_dc = SaveDC(hdc);
+    IntersectClipRect(hdc, box.left + 1, box.top + S(8), box.right - S(10), box.bottom - S(8));
+    SetRect(&txt, box.left + S(12), box.top + S(10) - g_app.upd_scroll_y, box.right - S(16), box.bottom - S(10) + g_app.upd_content_h);
+    gp_text(gr, hdc, notes, &txt, g_app.f_small, th->muted, DT_LEFT, DT_TOP, TRUE);
+    RestoreDC(hdc, saved_dc);
+
+    if (max_s > 0) {
+        int vp_h = (box.bottom - S(8)) - (box.top + S(8));
+        int th_h = MulDiv(vp_h, vp_h, g_app.upd_content_h);
+        int ty;
+        COLORREF sb_col = blend_col(th->border, th->muted, 0.55f);
+        RECT sb;
+        if (th_h < S(24)) th_h = S(24);
+        ty = box.top + S(8) + MulDiv(g_app.upd_scroll_y, vp_h - th_h, max_s);
+        SetRect(&sb, box.right - S(7), ty, box.right - S(3), ty + th_h);
+        gp_round_rect(gr, &sb, (REAL)S(2), sb_col, sb_col, 0.0f);
+    }
+
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_UPD_LATER], tr(STR_UPD_LATER), 0, g_app.hover_id == HIT_UPD_LATER, accent, (REAL)S(8), g_app.f_text, th);
     gp_pill_btn(gr, hdc, &g_app.rc_ctrl[HIT_UPD_NOW], g_app.upd.status == UPD_DOWNLOAD ? tr(STR_UPD_DOWNLOADING) : tr(STR_UPD_NOW),
                 1, g_app.hover_id == HIT_UPD_NOW, accent, (REAL)S(8), g_app.f_text, th);
@@ -3067,7 +3141,14 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
-        if (g_app.tab == HUB_TAB_SETTINGS && !g_app.upd.show_modal) {
+        if (g_app.upd.show_modal) {
+            int box_h = S(396 - 124 - 20);
+            int max_s = (g_app.upd_content_h > box_h) ? (g_app.upd_content_h - box_h) : 0;
+            int ns = hub_clamp_int(g_app.upd_scroll_y - (delta / 2), 0, max_s);
+            if (ns != g_app.upd_scroll_y) { g_app.upd_scroll_y = ns; InvalidateRect(hwnd, NULL, FALSE); }
+            return 0;
+        }
+        if (g_app.tab == HUB_TAB_SETTINGS) {
             int ns = hub_clamp_int(g_app.scroll_y - (delta / 2), 0, settings_max_scroll());
             if (ns != g_app.scroll_y) { g_app.scroll_y = ns; compute_layout(); InvalidateRect(hwnd, NULL, FALSE); }
             return 0;
@@ -3106,8 +3187,22 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else hide_to_tray();
         }
         return 0;
-    case WM_HOTKEY:
-        switch ((int)wp - HUB_HK_BASE_ID) {
+    case WM_HOTKEY: {
+        int hk = (int)wp - HUB_HK_BASE_ID;
+        if ((hk == HUB_HK_BRIGHT_UP || hk == HUB_HK_BRIGHT_DOWN ||
+             hk == HUB_HK_COLOR_NEXT || hk == HUB_HK_COLOR_PREV) &&
+            g_app.idle_state == HUB_IDLE_STATE_OFF &&
+            g_app.cfg.mode != HUB_MODE_OFF && !g_app.low_batt_off) {
+            g_app.idle_state = HUB_IDLE_STATE_ACTIVE;
+            g_app.idle_fade = 1.0f;
+            g_app.wake_fade = 0.0f;
+            g_app.last_kb_tick = GetTickCount64();
+            QueryPerformanceCounter(&g_app.last_tick_qpc);
+            if (g_app.cfg.mode == HUB_MODE_BREATHE) QueryPerformanceCounter(&g_app.anim_start);
+            ec_gate_on_dark();
+            set_frame_timer(HUB_FRAME_MS);
+        }
+        switch (hk) {
         case HUB_HK_BRIGHT_UP:   adjust_brightness( 1); osd_show_mode(); break;
         case HUB_HK_BRIGHT_DOWN: adjust_brightness(-1); osd_show_mode(); break;
         case HUB_HK_COLOR_NEXT:  cycle_color_slot_dir( 1); osd_show_mode(); break;
@@ -3121,6 +3216,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case HUB_HK_HZ_TOG:      display_toggle_refresh_rate(); break;
         }
         return 0;
+    }
     case WM_INPUT:
         if (!g_app.low_batt_off && mode_uses_idle(g_app.cfg.mode) && g_app.cfg.idle_mode != HUB_IDLE_DISABLED) {
             /* Wake ONLY on key-DOWN press (never key-UP release), zero keylogging! */
@@ -3156,11 +3252,26 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_app.hk_retried = 1;
             if (g_app.cfg.hotkey_enabled && g_app.recording_hk < 0) apply_hotkeys(1);
         }
+        else if (wp == TIMER_BOOT_SETTLE_ID) {
+            KillTimer(hwnd, TIMER_BOOT_SETTLE_ID);
+            if (!ec_available()) {
+                ec_init();
+                ec_set_thermal_mode(g_app.cfg.thermal_mode);
+            }
+            g_app.hk_retried = 0;
+            apply_hotkeys(g_app.cfg.hotkey_enabled);
+            if (g_app.cfg.mode != HUB_MODE_OFF && !g_app.low_batt_off && g_app.idle_state != HUB_IDLE_STATE_OFF) {
+                ec_gate_on_dark();
+                g_app.wake_fade = 0.0f;
+                set_frame_timer(HUB_FRAME_MS);
+            }
+        }
         else display_power_on_timer(wp);
         return 0;
     case WM_HUB_UPD_RESULT:
         if (g_app.upd.status == UPD_AVAILABLE) {
             g_app.upd.show_modal = 1;
+            g_app.upd_scroll_y = 0;
             resize_window_to_state();
             compute_layout();
             if (!IsWindowVisible(hwnd)) {
@@ -3222,6 +3333,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         save_settings();
         KillTimer(hwnd, TIMER_AUTOUPD_ID);
         KillTimer(hwnd, TIMER_HK_RETRY_ID);
+        KillTimer(hwnd, TIMER_BOOT_SETTLE_ID);
         apply_hotkeys(0);
         g_app.cfg.mode = HUB_MODE_OFF;
         sync_raw_input_registration();
@@ -3362,8 +3474,12 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE hprev, LPWSTR cmdline, int show) 
     apply_mode_internal(g_app.cfg.mode, 0, g_app.cfg.mode == HUB_MODE_OFF);
     compute_layout();
 
-    if (start_tray) trim_memory();
-    else show_main_window();
+    if (start_tray) {
+        SetTimer(g_app.hwnd, TIMER_BOOT_SETTLE_ID, 4500, NULL);
+        trim_memory();
+    } else {
+        show_main_window();
+    }
 
     if (g_app.cfg.auto_update) SetTimer(g_app.hwnd, TIMER_AUTOUPD_ID, 4000, NULL);
 
