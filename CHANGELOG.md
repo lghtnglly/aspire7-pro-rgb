@@ -2,6 +2,13 @@
 
 All notable changes to **Aspire 7 Pro Hub** are documented in this file.
 
+## [v2.1.1] - 2026-12-27
+
+### Fixed
+- **Energy Saver yellow alert**: added Windows 11 `EffectivePowerMode` notifications (`powrprof.dll`) alongside `GUID_POWER_SAVING_STATUS` and `SystemStatusFlag` polling so toggling Energy Saver manually or automatically (on battery or AC) triggers the 3 smooth yellow pulses, while still yielding to Priority 1 Low Battery Auto-OFF and cleanly returning to idle-off or Off mode afterward.
+- **Sticky 144 Hz refresh rate**: on battery the display prioritizes `60 Hz` unless manually toggled; on charger it stays `60 Hz` until manually toggled or a whitelisted 144 Hz app launches, after which it stays latched at `144 Hz` even when that app minimizes or exits (until toggled back, unplugged to battery, or rebooted).
+- **App Picker titlebar icon**: the `Add 144 Hz App` dialog now displays the `a7` application icon in its titlebar instead of the default generic Windows icon.
+
 ## [v2.1.0] - 2026-12-27
 
 ### Added

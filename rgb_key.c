@@ -371,6 +371,7 @@ typedef struct AppState {
     int alert_kind;
     LARGE_INTEGER alert_start;
     int alert_restore_mode;
+    int alert_restore_idle;
     unsigned char last_prev_r, last_prev_g, last_prev_b;
     int preview_tick;
     const WCHAR *status_text;
@@ -1545,7 +1546,10 @@ void hub_trigger_rgb_alert(int alert_kind) {
     if (alert_kind != HUB_ALERT_SAVER_YELLOW &&
         alert_kind != HUB_ALERT_FULL_GREEN &&
         alert_kind != HUB_ALERT_CHARGING_GREEN) return;
-    if (g_app.alert_kind == HUB_ALERT_NONE) g_app.alert_restore_mode = g_app.cfg.mode;
+    if (g_app.alert_kind == HUB_ALERT_NONE) {
+        g_app.alert_restore_mode = g_app.cfg.mode;
+        g_app.alert_restore_idle = g_app.idle_state;
+    }
     g_app.alert_kind = alert_kind;
     QueryPerformanceCounter(&g_app.alert_start);
     QueryPerformanceCounter(&g_app.last_tick_qpc);
@@ -1617,9 +1621,23 @@ static void on_frame_tick(void) {
         }
         if (elapsed_s >= total_s) {
             int rm = g_app.alert_restore_mode;
+            int ri = g_app.alert_restore_idle;
             g_app.alert_kind = HUB_ALERT_NONE;
-            if (rm == HUB_MODE_OFF) apply_mode_internal(HUB_MODE_OFF, 0, 1);
-            else { g_app.wake_fade = 0.0f; QueryPerformanceCounter(&g_app.anim_start); g_app.status_text = tr(STR_ST_ACTIVE); }
+            if (rm == HUB_MODE_OFF) {
+                apply_mode_internal(HUB_MODE_OFF, 0, 1);
+            } else if (ri == HUB_IDLE_STATE_OFF) {
+                g_app.idle_state = HUB_IDLE_STATE_OFF;
+                g_app.idle_fade = 0.0f;
+                g_app.idle_sleep_tick = GetTickCount64();
+                ec_led_idle_sleep();
+                set_frame_timer(0);
+                g_app.status_text = tr(STR_ST_IDLE);
+                trim_memory();
+            } else {
+                g_app.wake_fade = 0.0f;
+                QueryPerformanceCounter(&g_app.anim_start);
+                g_app.status_text = tr(STR_ST_ACTIVE);
+            }
             if (g_app.hwnd && IsWindowVisible(g_app.hwnd)) InvalidateRect(g_app.hwnd, NULL, FALSE);
             return;
         }
@@ -3313,6 +3331,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_app.upd.show_modal = 1;
             show_main_window();
         }
+        return 0;
+    case WM_HUB_EFF_POWER_MODE:
+        display_power_on_eff_power_mode((int)wp);
         return 0;
     case WM_POWERBROADCAST:
         display_power_on_power_broadcast(wp, lp);

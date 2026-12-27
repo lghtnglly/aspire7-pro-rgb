@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.1.0"
+#define HUB_VERSION         L"2.1.1"
 #define HUB_VER_MAJOR       2
 #define HUB_VER_MINOR       1
-#define HUB_VER_PATCH       0
+#define HUB_VER_PATCH       1
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -75,7 +75,7 @@ extern "C" {
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_UPD_API_HOST    L"api.github.com"
 #define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.1.0"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.1.1"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
@@ -105,9 +105,10 @@ extern "C" {
 #define HUB_AC_DEBOUNCE_MS  2000ULL
 
 /* Custom messages */
-#define WM_HUB_TRAYICON     (WM_APP + 1)
-#define WM_HUB_UPD_RESULT   (WM_APP + 2)
-#define WM_HUB_UPD_READY    (WM_APP + 3)
+#define WM_HUB_TRAYICON       (WM_APP + 1)
+#define WM_HUB_UPD_RESULT     (WM_APP + 2)
+#define WM_HUB_UPD_READY      (WM_APP + 3)
+#define WM_HUB_EFF_POWER_MODE (WM_APP + 4)
 
 /* Enums */
 enum {
@@ -386,6 +387,7 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry);
 void display_power_on_timer(UINT_PTR timer_id);
 void display_power_on_session_change(WPARAM wparam); /* WTS_SESSION_LOCK / UNLOCK */
 void display_power_on_power_broadcast(WPARAM wparam, LPARAM lparam);
+void display_power_on_eff_power_mode(int mode);
 void display_power_on_resume(void);
 void display_power_on_query_endsession(void);
 void display_power_on_display_change(void);

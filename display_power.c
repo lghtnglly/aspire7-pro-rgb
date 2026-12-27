@@ -43,6 +43,12 @@ static const GUID DP_IID_IPersistFile = {
 
 #define DP_MAX_PICKER_ITEMS 256
 
+/* Effective Power Mode dynamic API (Windows 10 1809+ / Windows 11 Energy Saver) */
+#define DP_EFFECTIVE_POWER_MODE_V2 2
+typedef VOID (WINAPI *DP_EFFECTIVE_POWER_MODE_CB)(INT Mode, PVOID Context);
+typedef HRESULT (WINAPI *DP_PFN_RegEffPower)(ULONG Version, DP_EFFECTIVE_POWER_MODE_CB Callback, PVOID Context, PVOID *RegistrationHandle);
+typedef HRESULT (WINAPI *DP_PFN_UnregEffPower)(PVOID RegistrationHandle);
+
 /* ---------- Module State ---------- */
 
 typedef struct DpState {
@@ -56,6 +62,7 @@ typedef struct DpState {
     ULONGLONG   unlock_settle_until;
     ULONGLONG   ac_debounce_until;
     BOOL        manual_override;
+    BOOL        high_hz_latched;
 
     /* Gamma dimmer (hardware ramp only) */
     BOOL        orig_gamma_valid;
@@ -69,6 +76,9 @@ typedef struct DpState {
     BOOL        last_charging;
     BOOL        full_alert_fired;
     int         cached_low_thresh;
+    PVOID       eff_power_handle;
+    BOOL        eff_ready;
+    DP_PFN_UnregEffPower pfn_unreg_eff;
 } DpState;
 
 static DpState g_dp;
@@ -525,9 +535,11 @@ void display_toggle_refresh_rate(void) {
     if (mi.cur_hz > mi.low_hz + 5) {
         next_hz = mi.low_hz;
         persist = (g_dp.cfg && g_dp.cfg->default_60hz) ? TRUE : FALSE;
+        g_dp.high_hz_latched = FALSE;
     } else {
         next_hz = mi.high_hz;
         persist = FALSE; /* Temporary high-Hz session */
+        g_dp.high_hz_latched = TRUE;
     }
     g_dp.manual_override = TRUE;
     dp_set_monitor_hz(&mi, next_hz, persist);
@@ -535,6 +547,7 @@ void display_toggle_refresh_rate(void) {
 
 void display_clear_manual_override(void) {
     g_dp.manual_override = FALSE;
+    g_dp.high_hz_latched = FALSE;
 }
 
 BOOL display_is_manual_override(void) {
@@ -616,7 +629,7 @@ BOOL display_power_is_whitelisted_app_active(WCHAR *out_name, size_t cap) {
 void display_request_refresh_eval(void) {
     HubMonitorInfo mi;
     ULONGLONG now = GetTickCount64();
-    BOOL on_ac, wl_active, want_high;
+    BOOL on_ac;
     DWORD target_hz;
     BOOL persist;
 
@@ -629,17 +642,27 @@ void display_request_refresh_eval(void) {
     if (mi.high_hz <= mi.low_hz) return;
 
     on_ac = display_power_is_on_ac();
-    wl_active = display_power_is_whitelisted_app_active(NULL, 0);
-    want_high = wl_active && (!g_dp.cfg->auto_144_ac_only || on_ac);
-
-    if (want_high) {
-        target_hz = mi.high_hz;
-        persist = FALSE; /* Temporary 144Hz session */
-    } else if (g_dp.cfg->default_60hz) {
+    if (!on_ac && g_dp.cfg->auto_144_ac_only) {
+        /* Battery mode: prioritize 60 Hz unless user manually overrode */
+        g_dp.high_hz_latched = FALSE;
+        if (!g_dp.cfg->default_60hz) return;
         target_hz = mi.low_hz;
-        persist = TRUE;  /* Default 60Hz persisted */
+        persist = TRUE;
     } else {
-        return;
+        /* Charger mode (or auto_144_ac_only disabled): latch 144 Hz once a whitelisted
+         * app launches and NEVER auto-revert to 60 Hz when it closes or minimizes. */
+        if (!g_dp.high_hz_latched && display_power_is_whitelisted_app_active(NULL, 0)) {
+            g_dp.high_hz_latched = TRUE;
+        }
+        if (g_dp.high_hz_latched) {
+            target_hz = mi.high_hz;
+            persist = FALSE; /* Volatile 144Hz session; next boot returns to 60Hz */
+        } else if (g_dp.cfg->default_60hz) {
+            target_hz = mi.low_hz;
+            persist = TRUE;  /* Default 60Hz persisted */
+        } else {
+            return;
+        }
     }
 
     if (mi.cur_hz != target_hz) {
@@ -695,6 +718,26 @@ BOOL display_power_is_shutting_down(void) {
     return g_dp.shutting_down;
 }
 
+static void dp_handle_saver_transition(BOOL saver_on) {
+    if (saver_on && !g_dp.last_saver_on && g_dp.cfg && g_dp.cfg->saver_yellow_blink) {
+        /* Strict Priority 1 guard: abort Yellow Blink if Low Battery Auto-OFF active or at threshold */
+        int pct = display_power_get_battery_pct();
+        BOOL on_ac = display_power_is_on_ac();
+        int thresh = display_power_get_battery_threshold();
+        if (!g_dp.low_batt_off && !(!on_ac && pct >= 0 && pct <= thresh)) {
+            hub_trigger_rgb_alert(HUB_ALERT_SAVER_YELLOW);
+        }
+    }
+    g_dp.last_saver_on = saver_on;
+}
+
+static VOID WINAPI dp_eff_power_cb(INT mode, PVOID ctx) {
+    HWND hwnd = (HWND)ctx;
+    if (hwnd && IsWindow(hwnd)) {
+        PostMessageW(hwnd, WM_HUB_EFF_POWER_MODE, (WPARAM)mode, 0);
+    }
+}
+
 static void dp_poll_power(void) {
     SYSTEM_POWER_STATUS sps;
     int pct, thresh;
@@ -715,7 +758,10 @@ static void dp_poll_power(void) {
     if (prev_ac != -1 && prev_ac != (int)sps.ACLineStatus) {
         g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
         if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_AC_DEBOUNCE_MS + 100, NULL);
-        if (!on_ac) g_dp.full_alert_fired = FALSE;
+        if (!on_ac) {
+            g_dp.full_alert_fired = FALSE;
+            g_dp.high_hz_latched = FALSE;
+        }
     }
     g_dp.last_ac_status = (int)sps.ACLineStatus;
 
@@ -743,11 +789,12 @@ static void dp_poll_power(void) {
     }
 
     /* Priority 2: Battery Saver Yellow Pulse (catches both manual and automatic) */
-    if (saver_now && !g_dp.last_saver_on && !g_dp.low_batt_off &&
-        !(!on_ac && pct >= 0 && pct <= thresh) && g_dp.cfg->saver_yellow_blink) {
-        hub_trigger_rgb_alert(HUB_ALERT_SAVER_YELLOW);
+    if (saver_now) {
+        dp_handle_saver_transition(TRUE);
+    } else if (!g_dp.eff_power_handle) {
+        /* Avoid clobbering EffectivePowerMode saver state when that listener is active */
+        g_dp.last_saver_on = FALSE;
     }
-    g_dp.last_saver_on = saver_now;
 
     /* Priority 2: FlexiCharger / Full Charge Green Pulse (any BIOS stop limit >= 40%) */
     if (g_dp.cfg->full_green_blink && on_ac && g_dp.last_charging && !charging && !g_dp.full_alert_fired) {
@@ -1458,10 +1505,18 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                  DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
 
+    HINSTANCE hinst = GetModuleHandleW(NULL);
+    HICON hico_big = (HICON)LoadImageW(hinst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+                                       GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+    HICON hico_sm = (HICON)LoadImageW(hinst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+                                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+
     ZeroMemory(&wc, sizeof(wc));
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = dp_picker_proc;
-    wc.hInstance = GetModuleHandleW(NULL);
+    wc.hInstance = hinst;
+    wc.hIcon = hico_big;
+    wc.hIconSm = hico_sm;
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.lpszClassName = DP_PICKER_CLASS;
     wc.style = CS_DBLCLKS;
@@ -1477,8 +1532,10 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
                            pr.left + ((pr.right - pr.left) - (wr.right - wr.left)) / 2,
                            pr.top + ((pr.bottom - pr.top) - (wr.bottom - wr.top)) / 2,
                            wr.right - wr.left, wr.bottom - wr.top,
-                           parent, NULL, GetModuleHandleW(NULL), &ctx);
+                           parent, NULL, hinst, &ctx);
     if (hwnd) {
+        if (hico_big) SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hico_big);
+        if (hico_sm)  SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hico_sm);
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
         EnableWindow(parent, FALSE);
@@ -1491,6 +1548,10 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
         EnableWindow(parent, TRUE);
         SetForegroundWindow(parent);
     }
+
+    UnregisterClassW(DP_PICKER_CLASS, hinst);
+    if (hico_big) DestroyIcon(hico_big);
+    if (hico_sm)  DestroyIcon(hico_sm);
 
     /* Immediately free ALL picker icons, backbuffer, GDI fonts, and heap items */
     if (ctx.bb_dc) {
@@ -1531,6 +1592,19 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
     }
 
     if (hwnd) {
+        HMODULE hpowr = GetModuleHandleW(L"powrprof.dll");
+        if (hpowr) {
+            FARPROC fp_reg = GetProcAddress(hpowr, "PowerRegisterForEffectivePowerModeNotifications");
+            FARPROC fp_unreg = GetProcAddress(hpowr, "PowerUnregisterFromEffectivePowerModeNotifications");
+            DP_PFN_RegEffPower pfn_reg = NULL;
+            if (fp_reg && fp_unreg) {
+                memcpy(&pfn_reg, &fp_reg, sizeof(pfn_reg));
+                memcpy(&g_dp.pfn_unreg_eff, &fp_unreg, sizeof(g_dp.pfn_unreg_eff));
+                if (FAILED(pfn_reg(DP_EFFECTIVE_POWER_MODE_V2, dp_eff_power_cb, hwnd, &g_dp.eff_power_handle))) {
+                    g_dp.eff_power_handle = NULL;
+                }
+            }
+        }
         SetTimer(hwnd, TIMER_DP_APP_POLL, HUB_POLL_APP_MS, NULL);
         SetTimer(hwnd, TIMER_DP_POWER_POLL, HUB_POWER_POLL_MS, NULL);
     }
@@ -1540,6 +1614,10 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
 
 void display_power_shutdown(void) {
     g_dp.shutting_down = TRUE;
+    if (g_dp.eff_power_handle && g_dp.pfn_unreg_eff) {
+        g_dp.pfn_unreg_eff(g_dp.eff_power_handle);
+        g_dp.eff_power_handle = NULL;
+    }
     if (g_dp.hwnd) {
         KillTimer(g_dp.hwnd, TIMER_DP_APP_POLL);
         KillTimer(g_dp.hwnd, TIMER_DP_POWER_POLL);
@@ -1577,25 +1655,30 @@ void display_power_on_session_change(WPARAM wparam) {
 void display_power_on_power_broadcast(WPARAM wparam, LPARAM lparam) {
     if (wparam == PBT_POWERSETTINGCHANGE && lparam != 0) {
         const POWERBROADCAST_SETTING *ps = (const POWERBROADCAST_SETTING *)lparam;
-        if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_POWER_SAVING_STATUS) && ps->DataLength >= sizeof(DWORD)) {
-            DWORD saver_on = *(const DWORD *)ps->Data;
-            if (saver_on && !g_dp.last_saver_on) {
-                /* Strict Priority 1 guard: abort Yellow Blink if Low Battery Auto-OFF active or at threshold */
-                int pct = display_power_get_battery_pct();
-                BOOL on_ac = display_power_is_on_ac();
-                int thresh = display_power_get_battery_threshold();
-                if (!g_dp.low_batt_off && !(!on_ac && pct >= 0 && pct <= thresh) &&
-                    g_dp.cfg && g_dp.cfg->saver_yellow_blink) {
-                    hub_trigger_rgb_alert(HUB_ALERT_SAVER_YELLOW);
-                }
-            }
-            g_dp.last_saver_on = (saver_on != 0);
+        if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_POWER_SAVING_STATUS) && ps->DataLength >= 1) {
+            BOOL saver_on = (ps->DataLength >= sizeof(DWORD))
+                                ? (*(const DWORD *)ps->Data != 0)
+                                : (ps->Data[0] != 0);
+            dp_handle_saver_transition(saver_on);
         } else if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_ACDC_POWER_SOURCE)) {
             g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
             if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_AC_DEBOUNCE_MS + 100, NULL);
             dp_poll_power();
         }
     }
+}
+
+void display_power_on_eff_power_mode(int mode) {
+    BOOL saver_on;
+    if (!g_dp.initialized || g_dp.shutting_down) return;
+    saver_on = (mode == 0); /* EffectivePowerModeBatterySaver */
+    if (!g_dp.eff_ready) {
+        /* Initial callback fired upon registration: seed state without pulsing */
+        g_dp.eff_ready = TRUE;
+        if (saver_on) g_dp.last_saver_on = TRUE;
+        return;
+    }
+    dp_handle_saver_transition(saver_on);
 }
 
 void display_power_on_resume(void) {
