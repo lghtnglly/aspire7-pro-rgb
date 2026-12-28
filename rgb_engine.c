@@ -48,6 +48,7 @@ typedef struct EcState {
     int has_fn_bright;
     int gate_armed;
     ULONGLONG last_fn_check;
+    ULONGLONG init_tick;
     ULONGLONG high_power_since;
     float soft_dim_mult;
     int thermal_mode;
@@ -90,6 +91,11 @@ BOOL ec_poll_fn_changed(void) {
     if ((now - g_ec.last_fn_check) < HUB_FN_SYNC_MS) return FALSE;
     g_ec.last_fn_check = now;
     if (g_ec.fn_read_cfg(2, 0x23, 1, &br) != 0 && br != g_ec.fn_bright_base) {
+        /* Boot grace window: OEM CCDCHUService/FnKey may update Page2[0x23] during login. */
+        if (g_ec.init_tick && (now - g_ec.init_tick) < 20000ULL) {
+            g_ec.fn_bright_base = br;
+            return FALSE;
+        }
         return TRUE;
     }
     return FALSE;
@@ -143,6 +149,7 @@ void ec_init(void) {
     g_ec.oem_b = 200;
     g_ec.soft_dim_mult = 1.0f;
     g_ec.thermal_mode = HUB_THERMAL_BALANCED;
+    g_ec.init_tick = GetTickCount64();
     g_ec.dll = LoadLibraryW(HUB_DCHU_DLL_PATH);
     if (!g_ec.dll) return;
     {
@@ -167,6 +174,20 @@ void ec_init(void) {
     ec_read_oem_color();
 }
 
+void ec_reprobe(void) {
+    unsigned char info[256] = {0};
+    if (!g_ec.fn_set) {
+        ec_init();
+        return;
+    }
+    if (g_ec.fn_get_buf && g_ec.fn_get_buf(CMD_GET_KB_INFO, info) != 0) {
+        g_ec.kb_type = info[0x0F];
+        g_ec.halve_7bit = (g_ec.kb_type == 0x06 || g_ec.kb_type == 0x16);
+    }
+    ec_read_oem_color();
+    ec_record_fn_bright();
+}
+
 BOOL ec_available(void) {
     return g_ec.fn_set != NULL;
 }
@@ -187,6 +208,24 @@ void ec_gate_on_dark(void) {
     g_ec.fn_set(CMD_RGB_LIVE, gate_on, 4);
     g_ec.fn_set(CMD_RGB_LIVE, br_on, 4);
     g_ec.prev[0] = g_ec.prev[1] = g_ec.prev[2] = 0;
+    g_ec.has_prev = 1;
+    g_ec.gate_armed = 1;
+    ec_record_fn_bright();
+}
+
+/* Re-arm live volatile gate without flashing OEM color: write current RGB to 0xF0 first. */
+void ec_rearm_gate_seamless(void) {
+    unsigned char buf[4];
+    unsigned char gate_on[4] = { 0x07, 0x10, 0x01, 0xE0 };
+    unsigned char br_on[4]   = { 0xBF, 0x00, 0x00, 0xF4 };
+    if (!g_ec.fn_set) return;
+    ec_pack_rgb(g_ec.cur_r, g_ec.cur_g, g_ec.cur_b, buf);
+    g_ec.fn_set(CMD_RGB_LIVE, buf, 4);
+    g_ec.fn_set(CMD_RGB_LIVE, gate_on, 4);
+    g_ec.fn_set(CMD_RGB_LIVE, br_on, 4);
+    g_ec.prev[0] = buf[0];
+    g_ec.prev[1] = buf[1];
+    g_ec.prev[2] = buf[2];
     g_ec.has_prev = 1;
     g_ec.gate_armed = 1;
     ec_record_fn_bright();

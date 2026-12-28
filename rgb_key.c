@@ -348,6 +348,8 @@ typedef struct AppState {
     int recording_hk;
     int hk_ok[HUB_HK_COUNT];
     int hk_retried;
+    int boot_settle_stage;
+    int disp_was_off;
     UINT wm_taskbar_created;
 
     /* Runtime animation / idle / alert state */
@@ -810,6 +812,7 @@ static void set_default_config(void) {
     g_app.cfg.idle_sec = 30;
     g_app.cfg.thermal_mode = HUB_THERMAL_BALANCED;
     g_app.cfg.hotkey_enabled = 1;
+    g_app.recording_hk = -1;
     for (i = 0; i < HUB_HK_COUNT; i++) g_app.cfg.hk[i] = kDefaultHotkeys[i];
 
     g_app.cfg.dimmer_enabled = 0;
@@ -913,6 +916,36 @@ static void load_settings(void) {
     if (g_app.startup_enabled) startup_ensure_current_path();
     sync_picker_from_base();
     g_app.settings_dirty = 0;
+    {
+        int d_healed = 0, di, dj;
+        for (di = 0; di < HUB_HK_COUNT; di++) {
+            if (g_app.cfg.hk[di].vk == 0) continue;
+            for (dj = di + 1; dj < HUB_HK_COUNT; dj++) {
+                if (g_app.cfg.hk[dj].vk == 0) continue;
+                if (g_app.cfg.hk[di].mod == g_app.cfg.hk[dj].mod &&
+                    g_app.cfg.hk[di].vk  == g_app.cfg.hk[dj].vk) {
+                    int i_def = (g_app.cfg.hk[di].mod == kDefaultHotkeys[di].mod && g_app.cfg.hk[di].vk == kDefaultHotkeys[di].vk);
+                    int j_def = (g_app.cfg.hk[dj].mod == kDefaultHotkeys[dj].mod && g_app.cfg.hk[dj].vk == kDefaultHotkeys[dj].vk);
+                    int fix_idx = (j_def && !i_def) ? di : dj;
+                    int dk, used = 0;
+                    for (dk = 0; dk < HUB_HK_COUNT; dk++) {
+                        if (dk != fix_idx && g_app.cfg.hk[dk].mod == kDefaultHotkeys[fix_idx].mod &&
+                            g_app.cfg.hk[dk].vk == kDefaultHotkeys[fix_idx].vk) {
+                            used = 1;
+                            break;
+                        }
+                    }
+                    if (!used) g_app.cfg.hk[fix_idx] = kDefaultHotkeys[fix_idx];
+                    else { g_app.cfg.hk[fix_idx].mod = 0; g_app.cfg.hk[fix_idx].vk = 0; }
+                    d_healed = 1;
+                }
+            }
+        }
+        if (d_healed) {
+            g_app.settings_dirty = 1;
+            save_settings();
+        }
+    }
 }
 
 static void save_settings(void) {
@@ -1017,6 +1050,10 @@ static void apply_hotkeys(int enable) {
     if (enable && g_app.recording_hk < 0) {
         int any_failed = 0;
         for (i = 0; i < HUB_HK_COUNT; i++) {
+            if (g_app.cfg.hk[i].vk == 0) {
+                g_app.hk_ok[i] = 0;
+                continue;
+            }
             g_app.hk_ok[i] = RegisterHotKey(g_app.hwnd, HUB_HK_BASE_ID + i,
                                             g_app.cfg.hk[i].mod | MOD_NOREPEAT, g_app.cfg.hk[i].vk) ? 1 : 0;
             if (!g_app.hk_ok[i]) any_failed = 1;
@@ -1383,6 +1420,8 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
         if (!ec_is_gate_armed() || prev_mode == HUB_MODE_OFF) {
             ec_gate_on_dark();
             g_app.wake_fade = 0.0f;
+        } else {
+            ec_rearm_gate_seamless();
         }
         QueryPerformanceCounter(&g_app.anim_start);
         if (g_app.cfg.mode == HUB_MODE_AMBIENT) {
@@ -1396,6 +1435,7 @@ static void apply_mode_internal(int new_mode, int persist, int touch_ec_off) {
         }
         sync_raw_input_registration();
         set_frame_timer(HUB_FRAME_MS);
+        on_frame_tick();
     }
 
     update_tray_icon();
@@ -2893,6 +2933,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_WTSSESSION_CHANGE:
         display_power_on_session_change(wp);
+        if (wp == WTS_SESSION_UNLOCK) {
+            int i, need_hk = 0;
+            for (i = 0; i < HUB_HK_COUNT; i++) if (g_app.cfg.hk[i].vk && !g_app.hk_ok[i]) { need_hk = 1; break; }
+            if (need_hk && g_app.cfg.hotkey_enabled) { g_app.hk_retried = 0; apply_hotkeys(1); }
+            rearm_after_wake();
+        }
         return 0;
     case WM_QUERYENDSESSION:
         display_power_on_query_endsession();
@@ -3167,9 +3213,20 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU && vk != VK_LSHIFT && vk != VK_RSHIFT &&
                 vk != VK_LCONTROL && vk != VK_RCONTROL && vk != VK_LMENU && vk != VK_RMENU && vk != VK_LWIN && vk != VK_RWIN) {
                 UINT mod = 0;
+                int j;
+                HubHotkey prev_hk;
                 if (GetKeyState(VK_CONTROL) & 0x8000) mod |= MOD_CONTROL;
                 if (GetKeyState(VK_MENU)    & 0x8000) mod |= MOD_ALT;
                 if (GetKeyState(VK_SHIFT)   & 0x8000) mod |= MOD_SHIFT;
+                prev_hk = g_app.cfg.hk[g_app.recording_hk];
+                /* Swap if another slot already uses this combination (prevents duplicate hotkeys). */
+                for (j = 0; j < HUB_HK_COUNT; j++) {
+                    if (j != g_app.recording_hk &&
+                        g_app.cfg.hk[j].mod == mod && g_app.cfg.hk[j].vk == vk) {
+                        g_app.cfg.hk[j] = prev_hk;
+                        break;
+                    }
+                }
                 g_app.cfg.hk[g_app.recording_hk].mod = mod;
                 g_app.cfg.hk[g_app.recording_hk].vk = vk;
                 g_app.recording_hk = -1;
@@ -3252,18 +3309,30 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_app.cfg.hotkey_enabled && g_app.recording_hk < 0) apply_hotkeys(1);
         }
         else if (wp == TIMER_BOOT_SETTLE_ID) {
+            int i, need_hk = (g_app.boot_settle_stage == 0);
             KillTimer(hwnd, TIMER_BOOT_SETTLE_ID);
-            if (!ec_available()) {
-                ec_init();
-                ec_set_thermal_mode(g_app.cfg.thermal_mode);
+            ec_reprobe();
+            ec_set_thermal_mode(g_app.cfg.thermal_mode);
+            for (i = 0; i < HUB_HK_COUNT; i++) {
+                if (g_app.cfg.hk[i].vk && !g_app.hk_ok[i]) { need_hk = 1; break; }
             }
-            g_app.hk_retried = 0;
-            apply_hotkeys(g_app.cfg.hotkey_enabled);
+            if (need_hk && g_app.cfg.hotkey_enabled && g_app.recording_hk < 0) {
+                g_app.hk_retried = 0;
+                apply_hotkeys(1);
+            }
             if (g_app.cfg.mode != HUB_MODE_OFF && !g_app.low_batt_off && g_app.idle_state != HUB_IDLE_STATE_OFF) {
-                ec_gate_on_dark();
-                g_app.wake_fade = 0.0f;
-                set_frame_timer(HUB_FRAME_MS);
+                if (g_app.boot_settle_stage == 0) {
+                    g_app.last_kb_tick = GetTickCount64();
+                    ec_rearm_gate_seamless();
+                    set_frame_timer(HUB_FRAME_MS);
+                    on_frame_tick();
+                } else {
+                    ec_rearm_gate_seamless();
+                }
             }
+            g_app.boot_settle_stage++;
+            if (g_app.boot_settle_stage == 1)      SetTimer(hwnd, TIMER_BOOT_SETTLE_ID, 5000, NULL); /* T+8s */
+            else if (g_app.boot_settle_stage == 2) SetTimer(hwnd, TIMER_BOOT_SETTLE_ID, 7000, NULL); /* T+15s */
         }
         else display_power_on_timer(wp);
         return 0;
@@ -3315,7 +3384,22 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_POWERBROADCAST:
         display_power_on_power_broadcast(wp, lp);
-        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+        if (wp == PBT_POWERSETTINGCHANGE && lp != 0) {
+            const POWERBROADCAST_SETTING *ps = (const POWERBROADCAST_SETTING *)lp;
+            if (IsEqualGUID(&ps->PowerSetting, &kGUID_CONSOLE_DISPLAY_STATE) && ps->DataLength >= sizeof(DWORD)) {
+                DWORD st = *(const DWORD *)ps->Data;
+                if (st == 0) {
+                    g_app.disp_was_off = 1;
+                } else if (g_app.disp_was_off) {
+                    int i, need_hk = 0;
+                    g_app.disp_was_off = 0;
+                    display_power_on_resume();
+                    rearm_after_wake();
+                    for (i = 0; i < HUB_HK_COUNT; i++) if (g_app.cfg.hk[i].vk && !g_app.hk_ok[i]) { need_hk = 1; break; }
+                    if (need_hk && g_app.cfg.hotkey_enabled) { g_app.hk_retried = 0; apply_hotkeys(1); }
+                }
+            }
+        } else if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
             display_power_on_resume();
             rearm_after_wake();
         }
@@ -3414,6 +3498,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE hprev, LPWSTR cmdline, int show) 
     gsi.GdiplusVersion = 1;
     GdiplusStartup(&g_app.gdip_token, &gsi, NULL);
 
+    g_app.recording_hk = -1;
     init_paths();
     load_settings();
     load_embedded_fonts();
@@ -3472,7 +3557,8 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE hprev, LPWSTR cmdline, int show) 
     compute_layout();
 
     if (start_tray) {
-        SetTimer(g_app.hwnd, TIMER_BOOT_SETTLE_ID, 4500, NULL);
+        g_app.boot_settle_stage = 0;
+        SetTimer(g_app.hwnd, TIMER_BOOT_SETTLE_ID, 3000, NULL);
         trim_memory();
     } else {
         show_main_window();

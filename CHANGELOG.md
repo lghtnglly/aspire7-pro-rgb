@@ -2,6 +2,13 @@
 
 All notable changes to **Aspire 7 Pro Hub** are documented in this file.
 
+## [v2.1.3] - 2026-12-28
+
+### Fixed
+- **ROOT CAUSE of shortcuts not working after boot until opening the app**: `g_app.recording_hk` was zero-initialized to `0` instead of `-1`, so `apply_hotkeys()` (and the boot-settle retry timer) skipped `RegisterHotKey()` on every fresh `--tray` startup until the user opened and clicked the window. Now initialized to `-1` in both `wWinMain()` and `set_default_config()` so all 11 global shortcuts register immediately on startup.
+- **Duplicate hotkey collision blocking `Alt+Shift+Up` / stuck mode cycling**: added automatic duplicate-hotkey healing on startup (`load_settings()` restores colliding slots to their defaults so `Ctrl+Alt+Right` is exclusively bound to `Mode +`) and swap-on-conflict in the shortcut recorder so duplicate bindings cannot be created again.
+- **Boot-time backlight & shortcut reliability (OEM race & Modern Standby)**: added a `20 s` boot grace window for `Fn + *` brightness polling so OEM `CCDCHUService` / `FnKey.exe` initialization never flips the app to `Off`; added seamless volatile gate re-arm (`ec_rearm_gate_seamless()`, writes current RGB before `0xE0`/`0xF4` with zero flash) on active mode switches and across a 3-stage boot settle (`3 s`, `8 s`, `15 s`); wired Modern Standby display Off→On (`GUID_CONSOLE_DISPLAY_STATE`) and `WTS_SESSION_UNLOCK` re-arming.
+
 ## [v2.1.2] - 2026-12-27
 
 ### Added

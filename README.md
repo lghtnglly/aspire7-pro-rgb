@@ -64,7 +64,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
 
-- **Setup Installer (`Aspire7ProHub_Setup_v2.1.2.exe`)** — Recommended. Standard native Windows installer (Inno Setup 6, English / Bahasa Indonesia), installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`/`v2.0.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, enables **Start with Windows** by default, and registers cleanly in Windows Apps & Features.
+- **Setup Installer (`Aspire7ProHub_Setup_v2.1.3.exe`)** — Recommended. Standard native Windows installer (Inno Setup 6, English / Bahasa Indonesia), installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`/`v2.0.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, enables **Start with Windows** by default, and registers cleanly in Windows Apps & Features.
 - **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
 
 Run normally without administrator rights:
