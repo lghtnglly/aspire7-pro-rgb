@@ -65,7 +65,9 @@ typedef struct DpState {
     int         last_ac_status;     /* -1 unknown, 0 DC, 1 AC */
     BOOL        last_charging;
     BOOL        full_alert_fired;
+    int         last_pct;
     int         cached_low_thresh;
+    ULONGLONG   threshold_checked;
 } DpState;
 
 static DpState g_dp;
@@ -333,7 +335,7 @@ int display_get_monitors(HubMonitorInfo *out, int max_count) {
             } else if (mi->is_internal) {
                 wcsncpy(mi->friendly, dp_tr(L"Internal Display", L"Layar Internal"), 63);
             } else {
-                swprintf(mi->friendly, 64, L"%s %d",
+                swprintf(mi->friendly, 64, L"%ls %d",
                          dp_tr(L"External Display", L"Layar Eksternal"), found + 1);
             }
 
@@ -347,34 +349,23 @@ int display_get_monitors(HubMonitorInfo *out, int max_count) {
     return found;
 }
 
+int display_target_index(const HubMonitorInfo *mons, int count) {
+    const WCHAR *target = g_dp.cfg ? g_dp.cfg->target_monitor : L"";
+    for (int i = 0; i < count; i++) {
+        if (target[0] ? !_wcsicmp(mons[i].gdi_name, target) : mons[i].is_internal)
+            return i;
+    }
+    return -1; /* Never redirect changes to an unrelated monitor. */
+}
+
 BOOL display_get_target_monitor(HubMonitorInfo *out) {
     HubMonitorInfo mons[HUB_MAX_MONITORS];
-    int n, i;
     if (!out) return FALSE;
-    ZeroMemory(out, sizeof(*out));
-    n = display_get_monitors(mons, HUB_MAX_MONITORS);
-    if (n <= 0) return FALSE;
-
-    if (g_dp.cfg && g_dp.cfg->target_monitor[0]) {
-        for (i = 0; i < n; i++) {
-            if (_wcsicmp(mons[i].gdi_name, g_dp.cfg->target_monitor) == 0) {
-                *out = mons[i];
-                return TRUE;
-            }
-        }
-        /* Configured target monitor is currently inactive (e.g. Second Screen Only): safely skip */
-        return FALSE;
-    }
-
-    /* Default: internal panel ONLY */
-    for (i = 0; i < n; i++) {
-        if (mons[i].is_internal) {
-            *out = mons[i];
-            return TRUE;
-        }
-    }
-    /* No internal panel active (e.g. lid closed / external-only): safely skip */
-    return FALSE;
+    int count = display_get_monitors(mons, HUB_MAX_MONITORS);
+    int index = display_target_index(mons, count);
+    if (index < 0) return FALSE;
+    *out = mons[index];
+    return TRUE;
 }
 
 void display_set_target_monitor(const WCHAR *gdi_name) {
@@ -387,7 +378,7 @@ void display_set_target_monitor(const WCHAR *gdi_name) {
     } else {
         g_dp.cfg->target_monitor[0] = L'\0';
     }
-    g_dp.manual_override = FALSE;
+    display_clear_manual_override();
     if (g_dp.cfg->dimmer_enabled && g_dp.cfg->dimmer_pct > 0) {
         display_apply_dimmer();
     }
@@ -582,8 +573,12 @@ void display_toggle_refresh_rate(void) {
         persist = FALSE; /* Temporary high-Hz session */
         g_dp.high_hz_latched = TRUE;
     }
+    BOOL was_manual = g_dp.manual_override;
     g_dp.manual_override = TRUE;
-    dp_set_monitor_hz(&mi, next_hz, persist);
+    if (!dp_set_monitor_hz(&mi, next_hz, persist)) {
+        g_dp.manual_override = was_manual;
+        g_dp.high_hz_latched = mi.cur_hz > mi.low_hz + 5;
+    }
 }
 
 void display_clear_manual_override(void) {
@@ -732,8 +727,11 @@ static int dp_read_windows_low_batt_threshold(void) {
 }
 
 int display_power_get_battery_threshold(void) {
-    if (g_dp.cached_low_thresh <= 0) {
+    if (g_dp.cfg && g_dp.cfg->low_batt_custom) return g_dp.cfg->low_batt_fallback;
+    ULONGLONG now = GetTickCount64();
+    if (g_dp.cached_low_thresh <= 0 || now - g_dp.threshold_checked >= 60000) {
         g_dp.cached_low_thresh = dp_read_windows_low_batt_threshold();
+        g_dp.threshold_checked = now;
     }
     return g_dp.cached_low_thresh;
 }
@@ -748,18 +746,19 @@ BOOL display_power_is_on_ac(void) {
     return (sps.ACLineStatus == 1);
 }
 
+BOOL display_on_battery(void) {
+    return g_dp.initialized && g_dp.last_ac_status == 0;
+}
+
 int display_power_get_battery_pct(void) {
-    SYSTEM_POWER_STATUS sps;
-    if (!GetSystemPowerStatus(&sps)) return -1;
-    if (sps.BatteryLifePercent == 255) return -1;
-    return (int)sps.BatteryLifePercent;
+    return g_dp.initialized ? g_dp.last_pct : -1;
 }
 
 BOOL display_power_is_shutting_down(void) {
     return g_dp.shutting_down;
 }
 
-static void dp_poll_power(void) {
+void display_refresh_power(void) {
     SYSTEM_POWER_STATUS sps;
     int pct, thresh;
     BOOL on_ac, charging;
@@ -767,11 +766,17 @@ static void dp_poll_power(void) {
     if (!g_dp.cfg || g_dp.shutting_down) return;
     if (!GetSystemPowerStatus(&sps)) return;
 
-    g_dp.cached_low_thresh = dp_read_windows_low_batt_threshold();
-    thresh = g_dp.cached_low_thresh;
+    if (sps.ACLineStatus > 1) return;
+    int old_threshold = g_dp.cached_low_thresh;
+    thresh = display_power_get_battery_threshold();
     on_ac = (sps.ACLineStatus == 1);
     pct = (sps.BatteryLifePercent <= 100) ? (int)sps.BatteryLifePercent : -1;
-    charging = ((sps.BatteryFlag & BATTERY_FLAG_CHARGING) != 0);
+    BOOL valid_flag = sps.BatteryFlag != 255 && !(sps.BatteryFlag & 128);
+    charging = valid_flag ? !!(sps.BatteryFlag & BATTERY_FLAG_CHARGING) : g_dp.last_charging;
+    if (g_dp.last_pct != pct || g_dp.last_ac_status != sps.ACLineStatus || old_threshold != g_dp.cached_low_thresh) {
+        g_dp.last_pct = pct;
+        if (g_dp.hwnd && IsWindowVisible(g_dp.hwnd)) InvalidateRect(g_dp.hwnd, NULL, FALSE);
+    }
 
     int prev_ac = g_dp.last_ac_status;
 
@@ -786,6 +791,7 @@ static void dp_poll_power(void) {
     g_dp.last_ac_status = (int)sps.ACLineStatus;
 
     /* Priority 1 (ALWAYS WINS): Low Battery Auto-OFF (Red pulse -> slow fade -> off) */
+    if (!on_ac) charging = FALSE;
     if (g_dp.cfg->low_batt_auto_off && !on_ac && pct >= 0 && pct <= thresh) {
         if (!g_dp.low_batt_off) {
             g_dp.low_batt_off = TRUE;
@@ -794,7 +800,7 @@ static void dp_poll_power(void) {
         g_dp.last_charging = charging;
         return;
     }
-    if (g_dp.low_batt_off && (on_ac || (pct >= 0 && pct > thresh + 2))) {
+    if (g_dp.low_batt_off && (!g_dp.cfg->low_batt_auto_off || on_ac || pct > thresh + 2)) {
         g_dp.low_batt_off = FALSE;
         hub_exit_low_batt_off();
         g_dp.last_charging = charging;
@@ -802,18 +808,21 @@ static void dp_poll_power(void) {
     }
 
     /* Priority 2: Charger connected gentle green pulse */
-    if (g_dp.cfg->full_green_blink && prev_ac == 0 && on_ac && !g_dp.low_batt_off) {
+    if (g_dp.cfg->plug_green_blink && prev_ac == 0 && on_ac && !g_dp.low_batt_off) {
         hub_trigger_rgb_alert(HUB_ALERT_CHARGING_GREEN);
     }
 
     /* Priority 2: FlexiCharger / Full Charge Green Pulse (any BIOS stop limit >= 40%) */
-    if (g_dp.cfg->full_green_blink && on_ac && g_dp.last_charging && !charging && !g_dp.full_alert_fired) {
+    if (on_ac && valid_flag && charging && !g_dp.last_charging) g_dp.full_alert_fired = FALSE;
+    if (g_dp.cfg->full_green_blink && prev_ac == 1 && on_ac && valid_flag &&
+        g_dp.last_charging && !charging && !g_dp.full_alert_fired) {
+        if (pct < 0) return; /* Wait for a valid reading before consuming this edge. */
         if (pct >= 40) {
             g_dp.full_alert_fired = TRUE;
             hub_trigger_rgb_alert(HUB_ALERT_FULL_GREEN);
         }
     }
-    g_dp.last_charging = charging;
+    g_dp.last_charging = on_ac && charging;
 }
 
 /* ---------- On-Demand 4-Source App Picker Dialog ---------- */
@@ -1630,13 +1639,13 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
     hub_get_palette(&ctx.pal);
     ctx.hFont = CreateFontW(-dp_scale(12), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                            DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
+                            DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     ctx.hFontMed = CreateFontW(-dp_scale(12), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                               DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
+                               DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     ctx.hFontSmall = CreateFontW(-dp_scale(11), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH | FF_DONTCARE, L"Poppins");
+                                 DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
 
     HINSTANCE hinst = GetModuleHandleW(NULL);
     HICON hico_big = (HICON)LoadImageW(hinst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
@@ -1660,7 +1669,7 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
     GetWindowRect(parent, &pr);
 
     hwnd = CreateWindowExW(0, DP_PICKER_CLASS,
-                           dp_tr(L"Add 144 Hz App", L"Tambah Aplikasi 144 Hz"),
+                           dp_tr(L"Add an app", L"Tambah aplikasi"),
                            style,
                            pr.left + ((pr.right - pr.left) - (wr.right - wr.left)) / 2,
                            pr.top + ((pr.bottom - pr.top) - (wr.bottom - wr.top)) / 2,
@@ -1707,18 +1716,12 @@ BOOL display_open_app_picker(HWND parent, HubWhitelistEntry *out_entry) {
 /* ---------- Lifecycle & Event Wiring ---------- */
 
 void display_power_init(HWND hwnd, HubConfig *cfg) {
-    SYSTEM_POWER_STATUS sps;
     ZeroMemory(&g_dp, sizeof(g_dp));
     g_dp.hwnd = hwnd;
     g_dp.cfg = cfg;
     g_dp.initialized = TRUE;
-    g_dp.cached_low_thresh = dp_read_windows_low_batt_threshold();
     g_dp.last_ac_status = -1;
-
-    if (GetSystemPowerStatus(&sps)) {
-        g_dp.last_ac_status = (int)sps.ACLineStatus;
-        g_dp.last_charging = ((sps.BatteryFlag & BATTERY_FLAG_CHARGING) != 0);
-    }
+    g_dp.last_pct = -1;
 
     if (g_dp.cfg && g_dp.cfg->dimmer_enabled && g_dp.cfg->dimmer_pct > 0) {
         display_apply_dimmer();
@@ -1729,7 +1732,7 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
         SetTimer(hwnd, TIMER_DP_POWER_POLL, HUB_POWER_POLL_MS, NULL);
     }
     display_request_refresh_eval();
-    dp_poll_power();
+    display_refresh_power();
 }
 
 void display_power_shutdown(void) {
@@ -1747,9 +1750,13 @@ void display_power_shutdown(void) {
 void display_power_on_timer(UINT_PTR timer_id) {
     if (!g_dp.initialized || g_dp.shutting_down) return;
     if (timer_id == TIMER_DP_APP_POLL) {
-        display_request_refresh_eval();
+        /* Monitor changes and power transitions have their own notifications.
+         * Only a pending app launch needs periodic evaluation. */
+        if (g_dp.cfg && g_dp.cfg->whitelist_count && !g_dp.high_hz_latched &&
+            (!g_dp.cfg->auto_144_ac_only || !display_on_battery()))
+            display_request_refresh_eval();
     } else if (timer_id == TIMER_DP_POWER_POLL) {
-        dp_poll_power();
+        display_refresh_power();
     } else if (timer_id == TIMER_DP_DEBOUNCE) {
         if (g_dp.hwnd) KillTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE);
         display_request_refresh_eval();
@@ -1769,18 +1776,22 @@ void display_power_on_session_change(WPARAM wparam) {
 }
 
 void display_power_on_power_broadcast(WPARAM wparam, LPARAM lparam) {
-    if (wparam == PBT_POWERSETTINGCHANGE && lparam != 0) {
+    if (wparam == PBT_APMPOWERSTATUSCHANGE) {
+        display_refresh_power();
+    } else if (wparam == PBT_POWERSETTINGCHANGE && lparam != 0) {
         const POWERBROADCAST_SETTING *ps = (const POWERBROADCAST_SETTING *)lparam;
         if (IsEqualGUID(&ps->PowerSetting, &DP_GUID_ACDC_POWER_SOURCE)) {
             g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
             if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_AC_DEBOUNCE_MS + 100, NULL);
-            dp_poll_power();
+            display_refresh_power();
         }
     }
 }
 
 void display_power_on_resume(void) {
     if (g_dp.shutting_down) return;
+    g_dp.cached_low_thresh = 0;
+    display_refresh_power();
     if (g_dp.cfg && g_dp.cfg->dimmer_enabled && g_dp.cfg->dimmer_pct > 0) {
         display_apply_dimmer();
     }
@@ -1795,6 +1806,7 @@ void display_power_on_query_endsession(void) {
 
 void display_power_on_display_change(void) {
     if (g_dp.shutting_down) return;
+    if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_UNLOCK_SETTLE_MS + 100, NULL);
     if (g_dp.cfg && g_dp.cfg->dimmer_enabled && g_dp.cfg->dimmer_pct > 0) {
         display_apply_dimmer();
     }

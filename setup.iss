@@ -1,5 +1,5 @@
 #define MyAppName "Aspire 7 Pro Hub"
-#define MyAppVersion "2.1.3"
+#define MyAppVersion "2.2.0"
 #define MyAppPublisher "lghtnglly"
 #define MyAppURL "https://github.com/lghtnglly/aspire7-pro-rgb"
 #define MyAppExeName "rgb_key.exe"
@@ -39,8 +39,12 @@ VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "indonesian"; MessagesFile: "compiler:Default.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[LangOptions]
+indonesian.LanguageName=Bahasa Indonesia
+indonesian.LanguageID=$0421
 
 [Messages]
 indonesian.SetupWindowTitle=Instalasi %1
@@ -66,6 +70,31 @@ indonesian.ButtonNext=&Lanjut >
 indonesian.ButtonInstall=&Pasang
 indonesian.ButtonFinish=&Selesai
 indonesian.ButtonCancel=Batal
+indonesian.ButtonFinish=&Selesai
+indonesian.ButtonBrowse=&Pilih...
+indonesian.ButtonWizardBrowse=&Pilih...
+indonesian.SelectLanguageTitle=Bahasa instalasi
+indonesian.SelectLanguageLabel=Pilih bahasa untuk panduan instalasi.
+indonesian.SetupAppRunningError=%1 masih berjalan. Pilih Keluar dari ikon aplikasi di bilah tugas, lalu tekan OK untuk melanjutkan.
+indonesian.WizardLicense=Perjanjian lisensi
+indonesian.SelectDirLabel3=[name] akan dipasang di folder berikut.
+indonesian.SelectDirBrowseLabel=Klik Lanjut untuk meneruskan atau Pilih untuk mengganti folder.
+indonesian.DiskSpaceMBLabel=Diperlukan ruang kosong setidaknya [mb] MB.
+indonesian.SelectTasksDesc=Pintasan dan pengaturan awal
+indonesian.SelectTasksLabel2=Pilih opsi yang Anda inginkan, lalu klik Lanjut.
+indonesian.ReadyLabel2a=Klik Pasang untuk melanjutkan atau Kembali untuk mengubah pilihan.
+indonesian.ReadyLabel2b=Klik Pasang untuk melanjutkan.
+indonesian.ReadyMemoDir=Folder tujuan
+indonesian.ReadyMemoTasks=Opsi tambahan
+indonesian.WizardPreparing=Persiapan instalasi
+indonesian.PreparingDesc=Menyiapkan instalasi [name].
+indonesian.StatusExtractFiles=Menyalin berkas...
+indonesian.StatusCreateIcons=Membuat pintasan...
+indonesian.ClickFinish=Klik Selesai untuk menutup panduan instalasi.
+indonesian.ExitSetupTitle=Batalkan instalasi
+indonesian.ExitSetupMessage=Instalasi belum selesai. Batalkan instalasi sekarang?
+indonesian.ConfirmUninstall=Hapus %1 dan komponennya dari komputer ini?
+indonesian.UninstalledAll=%1 berhasil dihapus.
 
 [CustomMessages]
 english.TaskDesktop=Create a &desktop shortcut

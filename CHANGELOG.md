@@ -1,6 +1,22 @@
-# Changelog
+# Riwayat perubahan Aspire 7 Pro Hub
 
-All notable changes to **Aspire 7 Pro Hub** are documented in this file.
+## [v2.2.0] - 2027-01-01
+
+### Perbaikan
+- Kedipan hijau terakhir kini meredup sampai gelap sebelum lampu kembali ke kondisi sebelumnya. Penundaan timer tidak lagi memotong bagian akhir efek.
+- Jika Anda mulai mengetik di tengah kedipan, lampu mengikuti aktivitas terbaru. Peringatan baterai lemah tetap mendapat prioritas.
+- Tombol batas baterai kini mengubah nilai yang benar-benar dipakai saat pengaturan Windows dinonaktifkan.
+
+### Pengaturan baru
+- Buka tab Baterai untuk mengatur batas kecerahan, memilih 1–5 kedipan saat pengisian selesai, dan mencoba efek tanpa menunggu baterai penuh.
+- Indikator saat charger dipasang dan saat pengisian selesai bisa diaktifkan secara terpisah.
+- Denyut dan Musik memiliki pengaturan kecerahan masing-masing. Saturasi bisa diturunkan sampai putih.
+- Gunakan Kembali otomatis di tab Layar setelah mengganti kecepatan secara manual.
+
+### Tampilan dan kinerja
+- Bahasa Indonesia menjadi pilihan awal. Bahasa yang tersimpan tetap dipakai.
+- Pratinjau keyboard mengikuti warna lampu. Gunakan Tab untuk berpindah dan panah untuk menggeser nilai.
+- Mode Tetap mengurangi frekuensi timer setelah stabil. Aplikasi memakai font Windows dan hanya menggambar ulang area pratinjau saat warna berubah.
 
 ## [v2.1.3] - 2026-12-28
 

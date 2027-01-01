@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.1.3"
+#define HUB_VERSION         L"2.2.0"
 #define HUB_VER_MAJOR       2
-#define HUB_VER_MINOR       1
-#define HUB_VER_PATCH       3
+#define HUB_VER_MINOR       2
+#define HUB_VER_PATCH       0
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -75,15 +75,12 @@ extern "C" {
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_UPD_API_HOST    L"api.github.com"
 #define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.1.3"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.2.0"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
 
 #define IDI_APPICON         101
-#define IDR_FONT_REGULAR    203
-#define IDR_FONT_SEMIBOLD   204
-#define IDR_FONT_MEDIUM     205
 
 /* ---------- Constants ---------- */
 
@@ -113,7 +110,8 @@ extern "C" {
 enum {
     HUB_TAB_RGB      = 0,
     HUB_TAB_DISPLAY  = 1,
-    HUB_TAB_SETTINGS = 2
+    HUB_TAB_POWER    = 2,
+    HUB_TAB_SETTINGS = 3
 };
 
 enum {
@@ -227,7 +225,9 @@ typedef struct HubConfig {
     int static_bright;          /* 10..100 */
     int rainbow_bright;         /* 10..100 */
     int ambient_bright;         /* 10..100 */
-    int master_bright;          /* 10..100 (breathe & music) */
+    int master_bright;          /* 10..100 (breathe, legacy bright key) */
+    int music_bright;           /* 10..100 */
+    int battery_cap;            /* 10..100, 100 = no limit */
     int breathe_ds;             /* 40..150 (4.0..15.0 s) */
     int rainbow_s;              /* 15..60 s */
     int music_sens;             /* 10..100 */
@@ -251,7 +251,10 @@ typedef struct HubConfig {
     /* Smart Battery Alerts */
     int low_batt_auto_off;      /* default 1 */
     int low_batt_fallback;      /* fallback % when Windows DC value unavailable (default 10) */
-    int full_green_blink;       /* default 1 */
+    int low_batt_custom;        /* 0 = Windows, 1 = low_batt_fallback */
+    int full_green_blink;
+    int plug_green_blink;
+    int full_pulses;            /* 1..5, default 3 */
 } HubConfig;
 
 typedef struct HubPalette {
@@ -279,6 +282,15 @@ static inline float hub_clamp_f(float v, float lo, float hi) {
 static inline float hub_smoothstep01(float t) {
     t = hub_clamp_f(t, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
+}
+
+/* A delayed WM_TIMER must not skip the tail of a pulse. Leave a dark
+ * interval longer than one step before restoring the previous state. */
+static inline float hub_green_frame(float *elapsed, float dt, int pulses) {
+    *elapsed += hub_clamp_f(dt, 0.0f, 0.070f);
+    if (*elapsed >= pulses * 1.6f) return -1.0f;
+    float phase = fmodf(*elapsed, 1.6f);
+    return hub_smoothstep01(1.0f - fabsf(phase - 0.72f) / 0.72f);
 }
 
 static inline void hub_hsv_to_rgb(float h, float s, float v, float *r, float *g, float *b) {
@@ -361,16 +373,17 @@ void display_power_shutdown(void); /* Safe exit/shutdown: restores gamma, NEVER 
 
 /* Monitors */
 int  display_get_monitors(HubMonitorInfo *out, int max_count);
+int  display_target_index(const HubMonitorInfo *mons, int count);
 BOOL display_get_target_monitor(HubMonitorInfo *out);
 void display_set_target_monitor(const WCHAR *gdi_name);
 
-/* Extra Dimmer (SetDeviceGammaRamp primary + layered overlay fallback) */
+/* Extra Dimmer (hardware gamma ramp only) */
 void        display_apply_dimmer(void);
 void        display_restore_dimmer(void);
 void        display_set_dimmer_enabled(BOOL enabled);
 void        display_adjust_dimmer(int delta_pct);
 BOOL        display_dimmer_using_overlay(void);
-const WCHAR *display_dimmer_backend_name(void); /* L"Gamma" or L"Overlay" */
+const WCHAR *display_dimmer_backend_name(void); /* L"Gamma" */
 
 /* Smart Refresh Rate (60 Hz <-> 144 Hz) */
 DWORD display_get_current_hz(void);
@@ -391,9 +404,11 @@ void display_power_on_query_endsession(void);
 void display_power_on_display_change(void);
 
 /* Status & Smart Alert queries */
+void display_refresh_power(void);
 int  display_power_get_battery_threshold(void); /* live Windows DC threshold or fallback */
 BOOL display_power_is_low_batt_off(void);
 BOOL display_power_is_on_ac(void);
+BOOL display_on_battery(void);
 int  display_power_get_battery_pct(void);       /* 0..100 or -1 if unknown */
 BOOL display_power_is_shutting_down(void);
 BOOL display_power_is_whitelisted_app_active(WCHAR *out_name, size_t cap);

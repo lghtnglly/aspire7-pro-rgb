@@ -1,122 +1,125 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Aspire 7 Pro Hub" width="140" />
+  <img src="assets/logo.png" alt="Aspire 7 Pro Hub" width="88" />
 </p>
 
-<h1 align="center">Aspire 7 Pro Hub</h1>
+# Aspire 7 Pro Hub
 
-<p align="center">
-  Ultra-lightweight native Win32 C11 companion hub for the Acer Aspire 7 Pro (A715-59G).<br />
-  1-zone RGB lighting, Extra Dimmer, Smart 60/144 Hz Refresh Rate, and Smart Battery Alerts — zero bloat, no admin rights, and zero EEPROM/Flash wear.
+Atur lampu keyboard, peredup layar, kecepatan layar, dan indikator baterai **Acer Aspire 7 Pro A715-59G** dari satu aplikasi Windows. Aplikasi ini ditulis dalam C dan memakai Win32. Bisa dijalankan tanpa hak administrator.
+
+**[Unduh versi yang sudah dirilis](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest)** · [Riwayat perubahan](CHANGELOG.md) · [Laporkan masalah](https://github.com/lghtnglly/aspire7-pro-rgb/issues)
+
+Panduan ini mengikuti kode **v2.2.0** di cabang `main`. Cek nomor versi di halaman unduhan. Fitur baru tersedia di berkas unduhan setelah rilis v2.2.0 diterbitkan.
+
+<p>
+  <img src="assets/rgb-id.png" alt="Tab RGB dengan pratinjau keyboard, pilihan warna, durasi siklus dan kecerahan" width="46%" />
+  <img src="assets/baterai-id.png" alt="Tab Baterai dengan contoh batas kecerahan 50 persen dan tiga kedipan" width="46%" />
 </p>
 
----
+## Mulai di sini
 
-## Supported Hardware
+1. Pastikan laptop memakai Windows 64-bit, keyboard **RGB satu zona**, dan Control Center 3.0 bawaan Acer. Satu zona berarti semua tombol menyala dengan warna yang sama.
+2. Pilih **installer** `Aspire7ProHub_Setup_v*.exe` untuk memasang aplikasi, atau simpan **versi portabel** `rgb_key.exe` di folder yang bisa Anda gunakan untuk menyimpan pengaturan.
+3. Jalankan aplikasi. Buka **RGB → Tetap**, pilih warna, lalu geser **Kecerahan**. Perubahan tersimpan otomatis di `rgb_key.ini` di samping aplikasi.
+4. Secara bawaan, tombol **×** menyembunyikan jendela. Klik ikon di dekat jam Windows untuk membukanya kembali. Pilih **Keluar** untuk mematikan lampu, memulihkan peredup layar, dan menghentikan aplikasi.
 
-- **Laptop**: Acer Aspire 7 Pro (`Aspire A715-59G`, baseboard `Kelilu_RTH`, Insyde BIOS)
-- **Keyboard**: Clevo/Insyde **1-zone RGB** (`KBType = 0x06`, command `0x67`, subcommand `0xF0`)
-- **Interface**: Dynamically loads the OEM `InsydeDCHU.dll` installed with Control Center 3.0 (`C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll`)
-- **Privileges**: Runs as a normal user (non-admin)
+Instalasi baru memakai bahasa Indonesia. Anda bisa memilih English di **Pengaturan → Bahasa**. Jika memperbarui versi lama, pengaturan bahasa, warna, dan pintasan sebelumnya tetap digunakan. Untuk membuat cadangan, tutup aplikasi lewat **Keluar** lalu salin `rgb_key.ini`.
 
-> **Note:** This app leaves OEM Control Center files, services (`CCDCHUService`, `HKClipSvc`), and `FnKey.exe` completely untouched.
+## Pilih sesuai kegiatan Anda
 
----
+| Kegiatan | Pengaturan yang bisa dicoba | Hasilnya |
+| --- | --- | --- |
+| Mengetik di malam hari | Tetap, 30%, Redup setelah 30 detik | Warna stabil dan lampu meredup saat Anda membaca. |
+| Kuliah atau bekerja tanpa charger | Tetap, daya LED Hemat, batas kecerahan 40%, Mati setelah 15 detik | Lampu mati saat Anda berhenti mengetik. Kecerahan semula kembali saat charger dipasang. |
+| Bermain gim | Tambahkan gim di Layar dan aktifkan Hz tinggi hanya saat charger terpasang | Layar beralih ke kecepatan tinggi ketika gim terdeteksi. Kecepatan itu bertahan setelah gim ditutup. |
+| Mengisi daya sampai batas FlexiCharger | Baterai → aktifkan indikator pengisian selesai, pilih 3 kali | Lampu berkedip hijau saat Windows melaporkan pengisian berhenti. |
 
-## Features
+Angka pada tabel adalah saran awal. Sesuaikan dengan ruangan dan kebiasaan Anda.
 
-- **Static**: Steady single color with calibrated brightness (`10–100%`), thermal care, and zero EC traffic once settled.
-- **Music Sync**: Native Windows **WASAPI Loopback** bass/beat reactive lighting with **`Static` | `Dynamic`** color modes (pulse your base color or flow organically with the beat). Supports IEEE float 32-bit and 16-bit PCM fallback, ~160 Hz low-pass filter, adaptive peak tracking, and automatic reconnect on audio device changes. Captured only while Music Sync is active.
-- **Slow Smooth Breathe**: Cosine wave with gamma 2.2 correction (`4.0–15.0 s` cycle), dimming R/G/B channels directly for smooth fades.
-- **Slow Rainbow**: Smooth HSV hue cycle (`15–60 s`) with gamma 2.2 correction.
-- **Screen Ambient Sync (DXGI Desktop Duplication)**: GPU-side downsampled capture with `DXGI_ERROR_ACCESS_LOST` auto-recovery, automatic GDI fallback, smoothing (`10–100%`), brightness (`10–100%`), and a white-screen brightness guard.
-- **Extra Dimmer (`Display` tab)**: Scales brightness smoothly below `0%` (`0–100%`) via hardware `SetDeviceGammaRamp` ONLY (`[1.00 .. 0.52]`, no screen overlay window — never interferes with clicks, taskbar, or fullscreen apps; `Ctrl+Alt+[`, `Ctrl+Alt+]`, `Ctrl+Alt+\`, or middle-click tray icon).
-- **Smart Refresh Rate (`Display` tab, `60 Hz ↔ 144 Hz`)**: Per-monitor target selection (default internal panel), `Default 60 Hz` persistence, prioritizes `60 Hz` on battery unless manually toggled, latches `144 Hz` on charger once a whitelisted app launches (does not revert on minimize/exit until toggled back, unplugged, or rebooted), `Ctrl+Alt+R` manual override, Shutdown/Lockscreen/AC-debounce guards, and anti-cheat safe read-only app whitelist polling with an on-demand 4-source App Picker.
-- **Smart Battery & FlexiCharger Alerts**: Priority 1 **Low Battery** (3 smooth red warning pulses, then a slow `1.5 s` fade-out to off until plugged in), Priority 2 **FlexiCharger / Full Charge** (3 green pulses at any BIOS stop limit >= 40%), and gentle green pulse when plugging in the charger.
-- **Off**: Cleanly darkens the backlight, stops timers, releases audio/capture resources, and trims memory for 0% CPU and minimal RAM usage.
-- **6 Customizable High-Contrast LED Colors + Inline Editor**: 6 contrasting, LED-calibrated colors in a single clean row ordered for dramatic cycle jumps (Red, Blue, Yellow, Purple, Green, Cyan); edit any slot inline with the built-in dark Hue/Saturation picker (`Edit`) and live `#RRGGBB` readout, with one-click `Reset` to defaults.
-- **LED Thermal Care**: Configurable `Eco` / `Balanced` / `Full` RGB power-budget limiter, Screen Ambient white-screen guard, and thermal soft-dim after sustained high-power output.
-- **`Fn + *` Sync & 11 Customizable Shortcuts**: Yields cleanly to `Off` mode when OEM brightness changes via `Fn + *`. Includes 11 conflict-aware, click-to-rebind global shortcuts in `Settings`: `Alt+Shift+Up/Down` (brightness), `Alt+Shift+Left/Right` (color), `Ctrl+Alt+Left/Right` (mode), `Ctrl+Alt+Down` (toggle Off), `Ctrl+Alt+[ / ] / \` (Extra Dimmer), and `Ctrl+Alt+R` (refresh rate). *(Note: Windows apps cannot bind the hardware `Fn` key directly because it is handled in firmware, so keyboard combinations are used by default and can be rebound to any preferred keys.)*
-- **Keyboard-Only Idle Auto-Off / Auto-Dim**: Defaults to **Auto-Off** after 30 s (`1–300 s`) with smooth fade-out (~1.5 s) and fade-in on keypress. Uses Win32 Raw Input (keyboard only — mouse/touchpad movement does not wake or reset idle; no key codes are read or logged). Applies to `Static`, `Slow Breathe`, and `Slow Rainbow` while `Music Sync` and `Screen Ambient` stay **always on**.
-- **Start with Windows**: Enabled by default in the Setup Installer (toggleable anytime in `Settings`) so global shortcuts work right after boot (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--tray`). Automatically refreshes stale paths and recovers the tray icon on `TaskbarCreated`.
-- **Calibrated Hardware Brightness (`10–100%`, gamma 1.8)**: Mapped onto the usable EC diode range (`[0.085 .. 1.000]`) across `Static`, `Slow Rainbow`, `Screen Ambient`, and global shortcuts to prevent low-PWM color shift (e.g. Yellow turning Red) and premature dark cutoff.
-- **Formal Bilingual Interface (`English` | `Bahasa Indonesia`)**: Switch language anytime in `Settings`; applies cleanly across the window, tray menu, and update notifications.
-- **On-Screen Display (OSD) Pill & `Poppins` Typography**: Embedded `Poppins` fonts (SIL OFL 1.1) with `Segoe UI` fallback, plus an optional lightweight bottom-center OSD pill triggered by global shortcuts showing mode, live color, and brightness before fading out after `1.5 s`.
-- **Interactive Hover States & Live Accent**: Subtle hover highlights and hand cursor across controls, with active borders and slider tracks matching the live keyboard color; paint buffers are released when minimized to tray for minimal RAM and CPU use.
-- **Built-in Auto-Updater**: Uses native Windows `WinHTTP` to check GitHub Releases, display "What's new" notes in-app, and install updates seamlessly with automatic restart (`Update now` or `Later`).
-- **System Tray & GDI+ Dark / Light / System Theme UI**: `416px` card interface (`RGB` | `Display` | `Settings` tabs) with Per-Monitor V2 DPI awareness (`app.manifest`), Windows 11 native rounded corners, live Windows theme detection (`System` / `Dark` / `Light`), ClearType `Poppins` (Regular/Medium/SemiBold) typography, dynamic live accent strokes, and automatic `rgb_key.ini` persistence next to the executable.
+## RGB
 
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+| Mode | Cara kerja |
+| --- | --- |
+| **Tetap** | Satu warna dengan kecerahan tetap. Pilihan paling ringan saat lampu perlu menyala. |
+| **Denyut** | Satu warna meredup dan terang kembali. Atur durasi satu siklus dari 4 hingga 15 detik. |
+| **Pelangi** | Warna berganti otomatis. Semakin panjang durasinya, semakin lambat perubahannya. |
+| **Musik** | Kecerahan mengikuti audio yang diputar Windows. Pilih warna tetap atau dinamis. Naikkan kepekaan jika irama kurang terasa. |
+| **Ikuti layar** | Lampu mengikuti rata-rata warna layar. Atur kehalusan transisi untuk mengurangi perubahan yang mendadak. |
+| **Mati** | Lampu utama mati. Indikator baterai yang Anda aktifkan tetap dapat menyalakannya sebentar. |
 
----
+- **Ubah warna** dengan memilih salah satu dari enam kotak, lalu pilih **Ubah**. Geser rona dan saturasi. Saturasi 0% menghasilkan putih. Tombol **Reset** mengembalikan keenam warna setelah konfirmasi.
+- **Kecerahan** tersimpan per mode. Saat pertama kali memperbarui, Musik menggunakan kecerahan Denyut yang lama. Setelah itu keduanya bisa diatur sendiri.
+- Di **Pengaturan → Saat tidak mengetik**, pilih **Tetap menyala**, **Redup**, atau **Mati**. Hanya penekanan tombol keyboard yang membangunkan lampu. Mouse dan touchpad tidak mengatur ulang waktu tunggu. Musik dan Ikuti layar tetap aktif selama dipilih.
+- **Daya LED** membatasi daya gabungan warna merah, hijau, dan biru. Hemat cocok untuk penggunaan lama. Seimbang merupakan pilihan awal. Penuh mengizinkan keluaran lebih tinggi, terutama untuk putih.
 
-## Safety Architecture
+## Baterai
 
-- **SSD-safe zero-logging persistence**: Zero log files are ever created; `rgb_key.ini` is written only when a setting actually changes (never during animation, mouse drag, or idle).
-- **Volatile EC updates only**: Uses `SetDCHU_Data(0x67, ...)` (`IOCTL 0x00322400`). `WriteAppSettings` is **never** resolved or called, preventing persistent NVRAM/EEPROM/Flash wear.
-- **Read-only OEM color restore**: Reads `Page2[0x51..0x53]` once via `ReadAppSettings` so `Off` and `Exit` darken the keyboard (`0xF4 = 0x00`) while pre-loading the saved OEM color into `0xF0` and keeping the `0xE0` gate armed. Pressing `Fn + *` afterwards brings the OEM backlight back immediately without opening Control Center.
-- **Rate-limited & delta-checked**: Updates are capped at `35 ms` (~28.6 Hz) and skipped whenever the packed 7-bit RGB payload has not changed.
-- **Sleep/resume aware**: Handles `WM_POWERBROADCAST` (`PBT_APMRESUMEAUTOMATIC`, `PBT_APMRESUMESUSPEND`, and display off→on transitions) to re-arm the live volatile gate and active color after wake.
-- **Single-instance**: Uses a local named mutex so launching a second time focuses the existing window.
+**Batas kecerahan** hanya berlaku pada lampu utama saat memakai baterai. Misalnya, jika kecerahan Pelangi 80% dan batasnya 40%, lampu memakai 40% hingga Anda memasang charger. Pilih 100% untuk melepas batas. Indikator baterai memakai kecerahan tersendiri.
 
----
+**Baterai lemah** memicu tiga kedipan merah, lalu lampu padam. Pasang charger untuk melanjutkan. Secara bawaan, ambang mengikuti Windows. Nonaktifkan **Ikuti batas dari Windows** untuk memilih 5–40% dengan tombol − dan +. Pengaturan ini hanya mengubah perilaku aplikasi.
 
-## Quick Start
+**Charger terpasang** memicu dua kedipan hijau. Sakelarnya terpisah dari **Pengisian berhenti atau baterai penuh**. Anda bisa menonaktifkan salah satu atau keduanya.
 
-Choose either download from the [GitHub Releases](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) page:
+**Pengisian selesai** terdeteksi ketika status Windows berubah dari mengisi menjadi berhenti, charger masih terpasang, dan baterai minimal 40%. Perubahan ini bisa terjadi pada 100% atau pada batas FlexiCharger. Aplikasi tidak mengubah BIOS, tidak menetapkan batas pengisian, dan tidak bisa memastikan alasan pengisian berhenti.
 
-- **Setup Installer (`Aspire7ProHub_Setup_v2.1.3.exe`)** — Recommended. Standard native Windows installer (Inno Setup 6, English / Bahasa Indonesia), installs per-user to `%LocalAppData%\Programs\Aspire 7 Pro RGB` (seamless upgrade from `v1.x`/`v2.0.x`, no administrator prompt required), creates optional Desktop/Start Menu shortcuts, enables **Start with Windows** by default, and registers cleanly in Windows Apps & Features.
-- **Portable Executable (`rgb_key.exe`)** — Standalone executable with no installer; place it in any folder (`rgb_key.ini` is stored next to it).
+Pilih **Coba kedip** untuk mencoba 1–5 kedipan hijau tanpa menunggu baterai penuh. Setiap kedipan berlangsung sekitar 1,6 detik termasuk jeda gelap. Jika lampu sebelumnya mati karena tidak mengetik, lampu kembali mati setelah kedipan terakhir. Jika Anda mengetik saat indikator menyala, lampu mengikuti aktivitas terbaru. Peringatan baterai lemah mendapat prioritas.
 
-Run normally without administrator rights:
-- Use **`X`** to minimize to the system tray.
-- Use **`Exit`** (button or tray menu) to turn the backlight off cleanly and quit completely.
+## Layar
 
----
+- **Peredup ekstra** mengurangi terang tampilan lewat pengaturan gamma. Nilai lebih tinggi membuat layar lebih gelap. Efeknya bergantung pada driver. Klik tengah ikon di dekat jam untuk mengaktifkan atau mematikan peredup.
+- **Kecepatan layar** mengikuti kemampuan monitor yang dipilih. Pada panel 60/144 Hz, gunakan 60 Hz sebagai bawaan untuk menghemat daya. Pilih **Tambah aplikasi** agar gim tertentu memicu 144 Hz. Menutup atau meminimalkan gim tidak langsung mengembalikan 60 Hz.
+- Jika kedua aturan aktif, mencabut charger mengembalikan 60 Hz dalam mode otomatis. Pintasan manual menjeda aturan tersebut. Klik **Kembali otomatis** untuk menjalankannya lagi.
+- Aplikasi memilih panel internal secara bawaan. Klik nama layar untuk berpindah monitor. Perubahan tidak dialihkan ke monitor lain jika layar yang dipilih terputus.
 
-## Build from Source
+## Pintasan bawaan
 
-Requires **x64 MinGW-w64 GCC** (e.g. bundled with Code::Blocks at `C:\Program Files\CodeBlocks\MinGW\bin\`):
+| Tombol | Tindakan |
+| --- | --- |
+| `Alt + Shift + ↑ / ↓` | Naikkan atau turunkan kecerahan lampu |
+| `Alt + Shift + → / ←` | Pilih warna berikutnya atau sebelumnya |
+| `Ctrl + Alt + → / ←` | Ganti mode |
+| `Ctrl + Alt + ↓` | Matikan lampu atau kembali ke mode terakhir |
+| `Ctrl + Alt + [` atau `Ctrl + Alt + ]` | Buat layar lebih gelap atau lebih terang |
+| `Ctrl + Alt + \` | Nyalakan atau matikan peredup |
+| `Ctrl + Alt + R` | Ganti kecepatan layar secara manual |
+
+Buka **Pengaturan → Pintasan keyboard**, pilih pintasan, lalu tekan kombinasi baru. Tekan **Esc** untuk membatalkan. Jika kombinasi sudah dipakai oleh fungsi lain di Hub, kedua pintasan bertukar. Jika gagal terdaftar di Windows, pilih kombinasi lain.
+
+Di jendela utama, gunakan **Tab** atau **Shift + Tab** untuk berpindah, **Enter** atau **Spasi** untuk memilih, tombol panah untuk menggeser nilai, dan **Page Up / Page Down** untuk menggulir.
+
+## Kinerja dan kompatibilitas
+
+- Mode Tetap yang sudah stabil memeriksa perubahan setiap 500 ms. Animasi memakai interval 35 ms. Saat lampu mati karena jeda, timer animasi berhenti. Pemantauan daya dan pintasan tetap berjalan.
+- Jendela memakai Segoe UI bawaan Windows, tanpa efek blur terus-menerus. Hanya pratinjau keyboard yang perlu digambar ulang saat warna berubah. Menyembunyikan jendela ke baki sistem melepaskan buffer gambar.
+- Mode Musik memakai WASAPI loopback. Ikuti layar memakai DXGI dengan cadangan GDI. Pemrosesan audio dan gambar dilakukan secara lokal selama mode terkait aktif. Mode ini memerlukan lebih banyak sumber daya daripada Tetap.
+- Kontrol lampu menggunakan perintah sementara melalui `C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll`. Jika muncul **RGB tidak tersedia**, periksa model laptop dan instalasi Control Center. Dukungan untuk model lain belum dikonfirmasi.
+- Tombol `Fn + *` dikendalikan perangkat. Saat aplikasi mendeteksi perubahan kecerahan dari Control Center, aplikasi menyerahkan kembali kendali lampu. Pilih mode RGB untuk mengambil alih lagi.
+- **Cek pembaruan saat mulai** memeriksa GitHub Releases. Anda dapat membaca catatan perubahan dan memilih **Perbarui** atau **Nanti**. Commit baru di GitHub tidak otomatis menjadi rilis.
+
+## Kompilasi dan pengujian
+
+Gunakan MinGW-w64 **x64** dengan header Windows 10 yang mendukung DPI per monitor. Perintah berikut dijalankan dari folder proyek di PowerShell. Sesuaikan lokasi GCC jika perlu.
 
 ```powershell
 $env:PATH = 'C:\Program Files\CodeBlocks\MinGW\bin;' + $env:PATH
+gcc.exe -dumpmachine  # x86_64-w64-mingw32
 
-# 1. Compile the embedded icon and version info
-windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED `
-  rgb_key.rc -O coff -o rgb_key.res
+$flags = '-std=c11 -O2 -Wall -Wextra -Wpedantic -Werror'.Split(' ')
+$libs = '-lgdiplus -ldxgi -ld3d11 -lwtsapi32 -lpowrprof -lshlwapi -lole32 -lcomctl32 -lcomdlg32 -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm'.Split(' ')
 
-# 2. Compile and link rgb_key.exe (Aspire 7 Pro Hub)
-gcc.exe -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mwindows -municode -s `
-  rgb_key.c rgb_engine.c display_power.c rgb_key.res -o rgb_key.exe `
-  -lgdiplus -ldxgi -ld3d11 -lwtsapi32 -lpowrprof -lshlwapi -lole32 -lcomctl32 -lcomdlg32 `
-  -lwinmm -ldwmapi -lshell32 -lgdi32 -luser32 -ladvapi32 -lwinhttp -lm
+# Simulasi indikator. Tidak memerlukan perangkat Acer.
+gcc.exe @flags test_alert.c rgb_engine.c -o test_alert.exe @libs
+.\test_alert.exe
 
-# 3. (Optional) Build the standard Windows Setup Installer via Inno Setup 6
+# Aplikasi portabel
+windres.exe --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED rgb_key.rc -O coff -o rgb_key.res
+gcc.exe @flags -mwindows -municode -s rgb_key.c rgb_engine.c display_power.c rgb_key.res -o rgb_key.exe @libs
+
+# Installer opsional dengan Inno Setup 6
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" setup.iss
 ```
 
-*(Note: Do not use a legacy 32-bit `mingw32` GCC, as `InsydeDCHU.dll` is x64.)*
+`test_alert.c` menyimulasikan pengisian, waktu yang tertunda, dan kondisi lampu. Untuk pemeriksaan fisik, gunakan **Baterai → Coba kedip**, lalu ulangi saat lampu mati karena jeda. `test_rgb.c` adalah uji perangkat keras terpisah yang benar-benar mengendalikan lampu.
 
----
+## Lisensi
 
-## Files
-
-| File | Description |
-| --- | --- |
-| `CHANGELOG.md` | Release history |
-| `hub.h` | Shared C11 structs, constants, enums, and module interfaces |
-| `rgb_key.c` | GDI+ Flat API UI (`RGB` / `Display` / `Settings`), tray, OSD, updater, power wiring |
-| `rgb_engine.c` | Volatile EC `0x67` driver, WASAPI loopback, DXGI Desktop Duplication + GDI fallback |
-| `display_power.c` | Extra Dimmer, Smart 60/144 Hz Refresh Rate, 4-source App Picker, Smart Battery Alerts |
-| `rgb_key.rc` | Resource script for embedded `assets/app.ico`, `app.manifest`, and version info |
-| `app.manifest` | Windows 11 Per-Monitor V2 DPI awareness manifest |
-| `setup.iss` | Inno Setup 6 script for the standard native Windows installer |
-| `assets/logo.png` | 512×512 RGBA project logo |
-| `assets/app.ico` | Multi-size RGBA PNG-compressed icon (16, 32, 48, 256 px) |
-| `assets/Poppins-*.ttf` | Embedded `Poppins` Regular, Medium & SemiBold fonts (SIL OFL 1.1) |
-| `test_rgb.c` | Minimal Stage 1 console verification script (breathe + EC latency test) |
-
----
-
-## License
-
-Created by **lghtnglly** · [MIT](LICENSE) © 2026 lghtnglly
+Dibuat oleh [lghtnglly](https://github.com/lghtnglly). Kode tersedia dengan [lisensi MIT](LICENSE).

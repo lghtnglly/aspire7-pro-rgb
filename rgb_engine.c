@@ -50,6 +50,7 @@ typedef struct EcState {
     ULONGLONG last_fn_check;
     ULONGLONG init_tick;
     ULONGLONG high_power_since;
+    ULONGLONG last_thermal_tick;
     float soft_dim_mult;
     int thermal_mode;
 } EcState;
@@ -127,14 +128,19 @@ static void ec_apply_thermal(unsigned char *r, unsigned char *g, unsigned char *
         rf *= sc; gf *= sc; bf *= sc; sum = max_sum;
     }
     now = GetTickCount64();
+    /* Keep the same thermal fade time when steady mode polls every 500 ms. */
+    float frames = hub_clamp_f((float)(now - g_ec.last_thermal_tick) / HUB_FRAME_MS, 0.0f, 15.0f);
+    g_ec.last_thermal_tick = now;
     if (sum > 320.0f) {
         if (g_ec.high_power_since == 0) g_ec.high_power_since = now;
-        else if ((now - g_ec.high_power_since) >= HUB_SOFT_DIM_MS)
-            g_ec.soft_dim_mult += (0.85f - g_ec.soft_dim_mult) * 0.02f;
+        else if ((now - g_ec.high_power_since) >= HUB_SOFT_DIM_MS && g_ec.soft_dim_mult > 0.85f) {
+            g_ec.soft_dim_mult += (0.85f - g_ec.soft_dim_mult) * (1.0f - powf(0.98f, frames));
+            if (g_ec.soft_dim_mult < 0.851f) g_ec.soft_dim_mult = 0.85f;
+        }
     } else {
         g_ec.high_power_since = 0;
         if (g_ec.soft_dim_mult < 0.999f) {
-            g_ec.soft_dim_mult += (1.0f - g_ec.soft_dim_mult) * 0.05f;
+            g_ec.soft_dim_mult += (1.0f - g_ec.soft_dim_mult) * (1.0f - powf(0.95f, frames));
             if (g_ec.soft_dim_mult > 0.995f) g_ec.soft_dim_mult = 1.0f;
         }
     }

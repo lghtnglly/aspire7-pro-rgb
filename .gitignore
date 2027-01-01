@@ -9,6 +9,7 @@ rgb_key.ini
 *.res
 rgb_key.exe
 test_rgb.exe
+test_alert.exe
 Aspire7ProRGB_Setup*.exe
 Aspire7ProHub_Setup*.exe
 cppcheck_report.txt
