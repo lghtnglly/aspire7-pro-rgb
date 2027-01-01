@@ -32,7 +32,6 @@ static const GUID DP_IID_IPersistFile = {
 #endif
 
 /* Timer IDs owned by display_power.c */
-#define TIMER_DP_APP_POLL   5001
 #define TIMER_DP_POWER_POLL 5002
 #define TIMER_DP_DEBOUNCE   5003
 
@@ -54,6 +53,8 @@ typedef struct DpState {
     ULONGLONG   ac_debounce_until;
     BOOL        manual_override;
     BOOL        high_hz_latched;
+    BOOL        app_active;
+    BOOL        rate_failed;
 
     /* Gamma dimmer (hardware ramp only) */
     BOOL        orig_gamma_valid;
@@ -67,6 +68,7 @@ typedef struct DpState {
     BOOL        full_alert_fired;
     int         last_pct;
     int         cached_low_thresh;
+    int         last_threshold;
     ULONGLONG   threshold_checked;
 } DpState;
 
@@ -523,11 +525,10 @@ const WCHAR *display_dimmer_backend_name(void) {
     return L"Gamma";
 }
 
-/* ---------- Smart Refresh Rate (60 Hz <-> 144 Hz) ---------- */
+/* ---------- Per-source refresh rate ---------- */
 
-static BOOL dp_set_monitor_hz(const HubMonitorInfo *mi, DWORD target_hz, BOOL persist) {
+static BOOL dp_set_monitor_hz(const HubMonitorInfo *mi, DWORD target_hz) {
     DEVMODEW dm;
-    DWORD flags;
     LONG rc;
 
     if (!mi || !mi->gdi_name[0] || target_hz == 0) return FALSE;
@@ -540,9 +541,9 @@ static BOOL dp_set_monitor_hz(const HubMonitorInfo *mi, DWORD target_hz, BOOL pe
 
     dm.dmDisplayFrequency = target_hz;
     dm.dmFields = DM_DISPLAYFREQUENCY;
-    flags = persist ? CDS_UPDATEREGISTRY : 0;
+    if (ChangeDisplaySettingsExW(mi->gdi_name, &dm, NULL, CDS_TEST, NULL) != DISP_CHANGE_SUCCESSFUL) return FALSE;
 
-    rc = ChangeDisplaySettingsExW(mi->gdi_name, &dm, NULL, flags, NULL);
+    rc = ChangeDisplaySettingsExW(mi->gdi_name, &dm, NULL, 0, NULL);
     if (rc == DISP_CHANGE_SUCCESSFUL) {
         hub_show_hz_osd(target_hz);
         return TRUE;
@@ -558,30 +559,23 @@ DWORD display_get_current_hz(void) {
 
 void display_toggle_refresh_rate(void) {
     HubMonitorInfo mi;
-    DWORD next_hz;
-    BOOL persist;
     if (g_dp.shutting_down || g_dp.session_locked) return;
-    if (!display_get_target_monitor(&mi)) return;
-    if (mi.high_hz <= mi.low_hz) return;
-
-    if (mi.cur_hz > mi.low_hz + 5) {
-        next_hz = mi.low_hz;
-        persist = (g_dp.cfg && g_dp.cfg->default_60hz) ? TRUE : FALSE;
-        g_dp.high_hz_latched = FALSE;
-    } else {
-        next_hz = mi.high_hz;
-        persist = FALSE; /* Temporary high-Hz session */
-        g_dp.high_hz_latched = TRUE;
-    }
+    if (!display_get_target_monitor(&mi) || mi.high_hz <= mi.low_hz) return;
+    DWORD next_hz = mi.cur_hz == mi.low_hz ? mi.high_hz : mi.low_hz;
     BOOL was_manual = g_dp.manual_override;
     g_dp.manual_override = TRUE;
-    if (!dp_set_monitor_hz(&mi, next_hz, persist)) {
-        g_dp.manual_override = was_manual;
-        g_dp.high_hz_latched = mi.cur_hz > mi.low_hz + 5;
-    }
+    g_dp.rate_failed = !dp_set_monitor_hz(&mi, next_hz);
+    if (g_dp.rate_failed) g_dp.manual_override = was_manual;
+    if (g_dp.hwnd && IsWindowVisible(g_dp.hwnd)) InvalidateRect(g_dp.hwnd, NULL, FALSE);
+}
+
+BOOL display_rate_failed(void) {
+    return g_dp.rate_failed;
 }
 
 void display_clear_manual_override(void) {
+    g_dp.rate_failed = FALSE;
+    g_dp.app_active = FALSE;
     g_dp.manual_override = FALSE;
     g_dp.high_hz_latched = FALSE;
 }
@@ -662,48 +656,38 @@ BOOL display_power_is_whitelisted_app_active(WCHAR *out_name, size_t cap) {
     return ctx.matched;
 }
 
-void display_request_refresh_eval(void) {
+static DWORD dp_target_hz(const HubMonitorInfo *mi, int rule, BOOL active) {
+    if (mi->high_hz <= mi->low_hz || rule == HUB_HZ_WINDOWS) return 0;
+    if (rule == HUB_HZ_HIGH || (rule == HUB_HZ_APPS && active)) return mi->high_hz;
+    return mi->low_hz;
+}
+
+static void dp_eval_refresh(BOOL poll) {
     HubMonitorInfo mi;
     ULONGLONG now = GetTickCount64();
-    BOOL on_ac;
-    DWORD target_hz;
-    BOOL persist;
-
-    if (!g_dp.cfg || g_dp.shutting_down || g_dp.session_locked) return;
-    if (g_dp.manual_override) return;
+    if (!g_dp.cfg || g_dp.shutting_down || g_dp.session_locked || g_dp.manual_override) return;
+    if (g_dp.last_ac_status != 0 && g_dp.last_ac_status != 1) return;
     if (now < g_dp.unlock_settle_until || now < g_dp.ac_debounce_until) return;
-    if (!g_dp.cfg->default_60hz && g_dp.cfg->whitelist_count <= 0) return;
 
+    int rule = g_dp.cfg->hz_rule[g_dp.last_ac_status];
+    BOOL watch = rule == HUB_HZ_APPS && g_dp.cfg->whitelist_count;
+    if (rule == HUB_HZ_WINDOWS) { g_dp.rate_failed = FALSE; return; }
+    if (poll && (!watch || g_dp.high_hz_latched)) return;
+    BOOL active = watch && (g_dp.high_hz_latched || display_power_is_whitelisted_app_active(NULL, 0));
+    /* Avoid enumerating all monitor modes on each power tick. */
+    if (poll && active == g_dp.app_active) return;
+    g_dp.app_active = active;
     if (!display_get_target_monitor(&mi)) return;
-    if (mi.high_hz <= mi.low_hz) return;
+    DWORD hz = dp_target_hz(&mi, rule, active);
+    BOOL failed = hz && hz != mi.cur_hz && !dp_set_monitor_hz(&mi, hz);
+    if (failed != g_dp.rate_failed && g_dp.hwnd && IsWindowVisible(g_dp.hwnd))
+        InvalidateRect(g_dp.hwnd, NULL, FALSE);
+    g_dp.rate_failed = failed;
+    if (hz && !failed) g_dp.high_hz_latched = active && g_dp.cfg->keep_high;
+}
 
-    on_ac = display_power_is_on_ac();
-    if (!on_ac && g_dp.cfg->auto_144_ac_only) {
-        /* Battery mode: prioritize 60 Hz unless user manually overrode */
-        g_dp.high_hz_latched = FALSE;
-        if (!g_dp.cfg->default_60hz) return;
-        target_hz = mi.low_hz;
-        persist = TRUE;
-    } else {
-        /* Charger mode (or auto_144_ac_only disabled): latch 144 Hz once a whitelisted
-         * app launches and NEVER auto-revert to 60 Hz when it closes or minimizes. */
-        if (!g_dp.high_hz_latched && display_power_is_whitelisted_app_active(NULL, 0)) {
-            g_dp.high_hz_latched = TRUE;
-        }
-        if (g_dp.high_hz_latched) {
-            target_hz = mi.high_hz;
-            persist = FALSE; /* Volatile 144Hz session; next boot returns to 60Hz */
-        } else if (g_dp.cfg->default_60hz) {
-            target_hz = mi.low_hz;
-            persist = TRUE;  /* Default 60Hz persisted */
-        } else {
-            return;
-        }
-    }
-
-    if (mi.cur_hz != target_hz) {
-        dp_set_monitor_hz(&mi, target_hz, persist);
-    }
+void display_request_refresh_eval(void) {
+    dp_eval_refresh(FALSE);
 }
 
 /* ---------- Smart Power & Battery Alerts ---------- */
@@ -767,13 +751,14 @@ void display_refresh_power(void) {
     if (!GetSystemPowerStatus(&sps)) return;
 
     if (sps.ACLineStatus > 1) return;
-    int old_threshold = g_dp.cached_low_thresh;
+    int old_threshold = g_dp.last_threshold;
     thresh = display_power_get_battery_threshold();
+    g_dp.last_threshold = thresh;
     on_ac = (sps.ACLineStatus == 1);
     pct = (sps.BatteryLifePercent <= 100) ? (int)sps.BatteryLifePercent : -1;
     BOOL valid_flag = sps.BatteryFlag != 255 && !(sps.BatteryFlag & 128);
     charging = valid_flag ? !!(sps.BatteryFlag & BATTERY_FLAG_CHARGING) : g_dp.last_charging;
-    if (g_dp.last_pct != pct || g_dp.last_ac_status != sps.ACLineStatus || old_threshold != g_dp.cached_low_thresh) {
+    if (g_dp.last_pct != pct || g_dp.last_ac_status != sps.ACLineStatus || old_threshold != thresh) {
         g_dp.last_pct = pct;
         if (g_dp.hwnd && IsWindowVisible(g_dp.hwnd)) InvalidateRect(g_dp.hwnd, NULL, FALSE);
     }
@@ -783,10 +768,8 @@ void display_refresh_power(void) {
     if (prev_ac != -1 && prev_ac != (int)sps.ACLineStatus) {
         g_dp.ac_debounce_until = GetTickCount64() + HUB_AC_DEBOUNCE_MS;
         if (g_dp.hwnd) SetTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE, (UINT)HUB_AC_DEBOUNCE_MS + 100, NULL);
-        if (!on_ac) {
-            g_dp.full_alert_fired = FALSE;
-            g_dp.high_hz_latched = FALSE;
-        }
+        g_dp.high_hz_latched = g_dp.app_active = FALSE;
+        if (!on_ac) g_dp.full_alert_fired = FALSE;
     }
     g_dp.last_ac_status = (int)sps.ACLineStatus;
 
@@ -800,7 +783,8 @@ void display_refresh_power(void) {
         g_dp.last_charging = charging;
         return;
     }
-    if (g_dp.low_batt_off && (!g_dp.cfg->low_batt_auto_off || on_ac || pct > thresh + 2)) {
+    if (g_dp.low_batt_off && (!g_dp.cfg->low_batt_auto_off || on_ac || pct > thresh + 2 ||
+        (old_threshold != thresh && pct > thresh))) {
         g_dp.low_batt_off = FALSE;
         hub_exit_low_batt_off();
         g_dp.last_charging = charging;
@@ -1728,17 +1712,15 @@ void display_power_init(HWND hwnd, HubConfig *cfg) {
     }
 
     if (hwnd) {
-        SetTimer(hwnd, TIMER_DP_APP_POLL, HUB_POLL_APP_MS, NULL);
         SetTimer(hwnd, TIMER_DP_POWER_POLL, HUB_POWER_POLL_MS, NULL);
     }
-    display_request_refresh_eval();
     display_refresh_power();
+    display_request_refresh_eval();
 }
 
 void display_power_shutdown(void) {
     g_dp.shutting_down = TRUE;
     if (g_dp.hwnd) {
-        KillTimer(g_dp.hwnd, TIMER_DP_APP_POLL);
         KillTimer(g_dp.hwnd, TIMER_DP_POWER_POLL);
         KillTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE);
     }
@@ -1749,14 +1731,9 @@ void display_power_shutdown(void) {
 
 void display_power_on_timer(UINT_PTR timer_id) {
     if (!g_dp.initialized || g_dp.shutting_down) return;
-    if (timer_id == TIMER_DP_APP_POLL) {
-        /* Monitor changes and power transitions have their own notifications.
-         * Only a pending app launch needs periodic evaluation. */
-        if (g_dp.cfg && g_dp.cfg->whitelist_count && !g_dp.high_hz_latched &&
-            (!g_dp.cfg->auto_144_ac_only || !display_on_battery()))
-            display_request_refresh_eval();
-    } else if (timer_id == TIMER_DP_POWER_POLL) {
+    if (timer_id == TIMER_DP_POWER_POLL) {
         display_refresh_power();
+        dp_eval_refresh(TRUE);
     } else if (timer_id == TIMER_DP_DEBOUNCE) {
         if (g_dp.hwnd) KillTimer(g_dp.hwnd, TIMER_DP_DEBOUNCE);
         display_request_refresh_eval();

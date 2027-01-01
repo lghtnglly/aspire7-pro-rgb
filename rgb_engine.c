@@ -39,14 +39,16 @@ typedef struct EcState {
     PFN_SetDCHU_Data        fn_set;
     PFN_ReadAppSettings     fn_read_cfg;
     unsigned char kb_type;
-    int halve_7bit;
     unsigned char prev[3];
     int has_prev;
     unsigned char cur_r, cur_g, cur_b;
     unsigned char oem_r, oem_g, oem_b;
     unsigned char fn_bright_base;
     int has_fn_bright;
-    int gate_armed;
+    int gate_armed, gate_pending, oem_off;
+    ULONGLONG last_off_tick;
+    ULONGLONG last_rgb_tick, retry_after;
+    int failed_writes;
     ULONGLONG last_fn_check;
     ULONGLONG init_tick;
     ULONGLONG high_power_since;
@@ -55,7 +57,7 @@ typedef struct EcState {
     int thermal_mode;
 } EcState;
 
-static EcState g_ec = {0};
+static EcState g_ec = { .soft_dim_mult = 1.0f, .thermal_mode = HUB_THERMAL_BALANCED };
 
 static void ec_read_oem_color(void) {
     unsigned char buf[3] = {0};
@@ -81,6 +83,7 @@ void ec_record_fn_bright(void) {
 }
 
 void ec_reset_fn_bright(void) {
+    g_ec.gate_armed = 0;
     g_ec.has_fn_bright = 0;
 }
 
@@ -104,29 +107,23 @@ BOOL ec_poll_fn_changed(void) {
 
 static void ec_pack_rgb(unsigned char r, unsigned char g, unsigned char b, unsigned char out[4]) {
     if (r == 0 && ((g == 0xFE && b == 0x81) || (g == 0xFF && b == 0x7F))) b = 0x46;
-    if (g_ec.halve_7bit) {
-        out[0] = (unsigned char)(g / 2);
-        out[1] = (unsigned char)(r / 2);
-        out[2] = (unsigned char)(b / 2);
-    } else {
-        out[0] = g;
-        out[1] = r;
-        out[2] = b;
-    }
+    out[0] = (unsigned char)(g / 2);
+    out[1] = (unsigned char)(r / 2);
+    out[2] = (unsigned char)(b / 2);
     out[3] = 0xF0;
 }
 
 static void ec_apply_thermal(unsigned char *r, unsigned char *g, unsigned char *b) {
-    float max_sum = (g_ec.thermal_mode == HUB_THERMAL_ECO) ? 260.0f
-                  : (g_ec.thermal_mode == HUB_THERMAL_FULL) ? 765.0f : 380.0f;
-    float rf = (float)*r, gf = (float)*g, bf = (float)*b;
-    float sum = rf + gf + bf;
+    /* Relative channel gain, plus a separate ceiling for mixed colors.
+     * These are RGB codes, not measurements of power or temperature. */
+    static const float gain[] = { 0.50f, 0.75f, 1.00f };
+    static const float ceiling[] = { 220, 340, 510 };
+    float scale = gain[g_ec.thermal_mode], limit = ceiling[g_ec.thermal_mode];
+    float sum = *r + *g + *b;
+    if (sum * scale > limit) scale = limit / sum;
+    float rf = *r * scale, gf = *g * scale, bf = *b * scale;
+    sum *= scale;
     ULONGLONG now;
-
-    if (sum > max_sum && sum > 0.0f) {
-        float sc = max_sum / sum;
-        rf *= sc; gf *= sc; bf *= sc; sum = max_sum;
-    }
     now = GetTickCount64();
     /* Keep the same thermal fade time when steady mode polls every 500 ms. */
     float frames = hub_clamp_f((float)(now - g_ec.last_thermal_tick) / HUB_FRAME_MS, 0.0f, 15.0f);
@@ -149,6 +146,13 @@ static void ec_apply_thermal(unsigned char *r, unsigned char *g, unsigned char *
     *b = (unsigned char)hub_clamp_int((int)lroundf(bf * g_ec.soft_dim_mult), 0, 255);
 }
 
+/* An unavailable or unfamiliar keyboard must not receive live commands. */
+static BOOL ec_probe_keyboard(unsigned char *info) {
+    if (!g_ec.fn_get_buf || !g_ec.fn_get_buf(CMD_GET_KB_INFO, info)) return FALSE;
+    g_ec.kb_type = info[0x0F];
+    return g_ec.kb_type == 0x06 || g_ec.kb_type == 0x16;
+}
+
 void ec_init(void) {
     unsigned char info[256] = {0};
     ZeroMemory(&g_ec, sizeof(g_ec));
@@ -166,17 +170,14 @@ void ec_init(void) {
         if (p_set) memcpy(&g_ec.fn_set, &p_set, sizeof(g_ec.fn_set));
         if (p_rd)  memcpy(&g_ec.fn_read_cfg, &p_rd, sizeof(g_ec.fn_read_cfg));
     }
-    if (!g_ec.fn_set) {
+    if (!g_ec.fn_set || !ec_probe_keyboard(info)) {
+        g_ec.fn_set = NULL;
         FreeLibrary(g_ec.dll);
         g_ec.dll = NULL;
         g_ec.fn_get_buf = NULL;
         g_ec.fn_read_cfg = NULL;
         return;
     }
-    g_ec.kb_type = 0x06;
-    if (g_ec.fn_get_buf && g_ec.fn_get_buf(CMD_GET_KB_INFO, info) != 0)
-        g_ec.kb_type = info[0x0F];
-    g_ec.halve_7bit = (g_ec.kb_type == 0x06 || g_ec.kb_type == 0x16);
     ec_read_oem_color();
 }
 
@@ -186,9 +187,11 @@ void ec_reprobe(void) {
         ec_init();
         return;
     }
-    if (g_ec.fn_get_buf && g_ec.fn_get_buf(CMD_GET_KB_INFO, info) != 0) {
-        g_ec.kb_type = info[0x0F];
-        g_ec.halve_7bit = (g_ec.kb_type == 0x06 || g_ec.kb_type == 0x16);
+    if (!ec_probe_keyboard(info)) {
+        FreeLibrary(g_ec.dll);
+        ZeroMemory(&g_ec, sizeof(g_ec));
+        g_ec.soft_dim_mult = 1.0f;
+        return;
     }
     ec_read_oem_color();
     ec_record_fn_bright();
@@ -200,11 +203,15 @@ BOOL ec_available(void) {
 
 void ec_set_thermal_mode(int thermal_mode) {
     g_ec.thermal_mode = hub_clamp_int(thermal_mode, HUB_THERMAL_ECO, HUB_THERMAL_FULL);
-    g_ec.has_prev = 0;
 }
 
 /* Zero-flash wake: ALWAYS zero 0xF0 BEFORE raising 0xF4 so OEM color never flashes. */
 void ec_gate_on_dark(void) {
+    if (g_ec.gate_armed) return;
+    if (g_ec.last_off_tick && GetTickCount64() - g_ec.last_off_tick < 250) {
+        g_ec.gate_pending = 1;
+        return;
+    }
     unsigned char rgb_zero[4] = { 0x00, 0x00, 0x00, 0xF0 };
     unsigned char gate_on[4]  = { 0x07, 0x10, 0x01, 0xE0 };
     unsigned char br_on[4]    = { 0xBF, 0x00, 0x00, 0xF4 };
@@ -215,7 +222,9 @@ void ec_gate_on_dark(void) {
     g_ec.fn_set(CMD_RGB_LIVE, br_on, 4);
     g_ec.prev[0] = g_ec.prev[1] = g_ec.prev[2] = 0;
     g_ec.has_prev = 1;
+    g_ec.gate_pending = g_ec.oem_off = 0;
     g_ec.gate_armed = 1;
+    g_ec.last_rgb_tick = GetTickCount64();
     ec_record_fn_bright();
 }
 
@@ -233,7 +242,9 @@ void ec_rearm_gate_seamless(void) {
     g_ec.prev[1] = buf[1];
     g_ec.prev[2] = buf[2];
     g_ec.has_prev = 1;
+    g_ec.gate_pending = g_ec.oem_off = 0;
     g_ec.gate_armed = 1;
+    g_ec.last_rgb_tick = GetTickCount64();
     ec_record_fn_bright();
 }
 
@@ -241,23 +252,34 @@ BOOL ec_is_gate_armed(void) {
     return g_ec.gate_armed != 0;
 }
 
-void ec_send_rgb(unsigned char r, unsigned char g, unsigned char b, int force) {
+/* Return FALSE for a coalesced frame. Static mode will retry the latest
+ * color on the next frame before dropping back to slow Fn polling. */
+BOOL ec_send_rgb(unsigned char r, unsigned char g, unsigned char b) {
     unsigned char buf[4];
     ec_apply_thermal(&r, &g, &b);
+    ec_pack_rgb(r, g, b, buf);
+    if (g_ec.fn_set) {
+        if (g_ec.gate_pending) ec_gate_on_dark();
+        if (!g_ec.gate_armed) return !g_ec.gate_pending;
+        if (g_ec.has_prev && !memcmp(g_ec.prev, buf, 3)) return TRUE;
+        ULONGLONG now = GetTickCount64();
+        if (now < g_ec.retry_after) return TRUE;
+        if (now - g_ec.last_rgb_tick < HUB_RGB_MIN_MS) return FALSE;
+        g_ec.last_rgb_tick = now;
+        if (g_ec.fn_set(CMD_RGB_LIVE, buf, 4) <= 0) {
+            /* Never flood a busy controller. Do not cache a rejected color. */
+            g_ec.retry_after = now + (++g_ec.failed_writes >= 3 ? 30000 : 1000);
+            return TRUE;
+        }
+        g_ec.failed_writes = 0;
+        g_ec.retry_after = 0;
+        memcpy(g_ec.prev, buf, 3);
+        g_ec.has_prev = 1;
+    }
     g_ec.cur_r = r;
     g_ec.cur_g = g;
     g_ec.cur_b = b;
-    if (!g_ec.fn_set) return;
-    ec_pack_rgb(r, g, b, buf);
-    if (!force && g_ec.has_prev &&
-        g_ec.prev[0] == buf[0] && g_ec.prev[1] == buf[1] && g_ec.prev[2] == buf[2]) {
-        return;
-    }
-    g_ec.fn_set(CMD_RGB_LIVE, buf, 4);
-    g_ec.prev[0] = buf[0];
-    g_ec.prev[1] = buf[1];
-    g_ec.prev[2] = buf[2];
-    g_ec.has_prev = 1;
+    return TRUE;
 }
 
 /* Idle Auto-Off / Low Battery Off: pure black + brightness 0 ONLY (ZERO OEM/0xE0 flash!). */
@@ -266,10 +288,11 @@ void ec_led_idle_sleep(void) {
     unsigned char br_off[4]   = { 0x00, 0x00, 0x00, 0xF4 };
     g_ec.cur_r = g_ec.cur_g = g_ec.cur_b = 0;
     g_ec.has_prev = 0;
-    g_ec.gate_armed = 0;
+    g_ec.gate_armed = g_ec.gate_pending = 0;
     g_ec.high_power_since = 0;
     g_ec.soft_dim_mult = 1.0f;
     if (!g_ec.fn_set) return;
+    g_ec.last_off_tick = GetTickCount64();
     g_ec.fn_set(CMD_RGB_LIVE, rgb_zero, 4);
     g_ec.fn_set(CMD_RGB_LIVE, br_off, 4);
 }
@@ -281,10 +304,12 @@ void ec_led_off(void) {
     unsigned char gate_on[4] = { 0x07, 0x10, 0x01, 0xE0 };
     g_ec.cur_r = g_ec.cur_g = g_ec.cur_b = 0;
     g_ec.has_prev = 0;
-    g_ec.gate_armed = 0;
+    g_ec.gate_armed = g_ec.gate_pending = 0;
     g_ec.high_power_since = 0;
     g_ec.soft_dim_mult = 1.0f;
-    if (!g_ec.fn_set) return;
+    if (!g_ec.fn_set || g_ec.oem_off) return;
+    g_ec.oem_off = 1;
+    g_ec.last_off_tick = GetTickCount64();
     ec_read_oem_color();
     ec_pack_rgb(g_ec.oem_r, g_ec.oem_g, g_ec.oem_b, rgb_oem);
     g_ec.fn_set(CMD_RGB_LIVE, br_off, 4);

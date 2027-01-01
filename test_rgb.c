@@ -5,7 +5,7 @@
  *   - Read-only on OEM Control Center files/services/registry.
  *   - ZERO persistent/EEPROM/Flash writes: WriteAppSettings is NEVER loaded or called.
  *   - Uses ONLY live/volatile SetDCHU_Data(0x67, {G, R, B, 0xF0}, 4) via InsydeDCHU.dll.
- *   - Rate-limited to ~28.6 Hz (35 ms interval) with EC-byte delta check.
+ *   - Rate-limited to ~16.7 Hz (60 ms interval) with EC-byte delta check.
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -23,7 +23,7 @@
 #define CMD_RGB_LIVE        0x67
 #define SUBCMD_ZONE_ALL     0xF0
 
-#define FRAME_INTERVAL_MS   35.0
+#define FRAME_INTERVAL_MS   60.0
 #define CYCLE_DURATION_MS   7000.0
 #define GAMMA_EXP           2.2
 
@@ -70,6 +70,13 @@ static int send_rgb_timed(PFN_SetDCHU_Data fn_set, unsigned char buf[4],
     LARGE_INTEGER t0, t1;
     int rc;
 
+    static ULONGLONG last_send;
+    ULONGLONG now = GetTickCount64();
+    while (last_send && now - last_send < 50) {
+        Sleep((DWORD)(50 - (now - last_send)));
+        now = GetTickCount64();
+    }
+    last_send = now;
     QueryPerformanceCounter(&t0);
     rc = fn_set(CMD_RGB_LIVE, buf, 4);
     QueryPerformanceCounter(&t1);
@@ -122,6 +129,12 @@ int main(void) {
     int rc_exit = 1;
     int rc;
 
+    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\AcerAspire7Pro_RGBKey_Mutex");
+    if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
+        puts("Tutup Aspire 7 Pro Hub sebelum menguji lampu.");
+        if (mutex) CloseHandle(mutex);
+        return 1;
+    }
     SetConsoleCtrlHandler(ctrl_handler, TRUE);
     QueryPerformanceFrequency(&freq);
 
@@ -131,12 +144,15 @@ int main(void) {
     dll = LoadLibraryW(DCHU_DLL_PATH);
     if (!dll) {
         printf("ERROR: LoadLibraryW failed (GetLastError=%lu)\n", GetLastError());
-        return 1;
+        goto cleanup;
     }
 
-    fn_get_buf  = (PFN_GetDCHU_Data_Buffer)(void *)GetProcAddress(dll, "GetDCHU_Data_Buffer");
-    fn_set      = (PFN_SetDCHU_Data)(void *)GetProcAddress(dll, "SetDCHU_Data");
-    fn_read_cfg = (PFN_ReadAppSettings)(void *)GetProcAddress(dll, "ReadAppSettings");
+    FARPROC proc = GetProcAddress(dll, "GetDCHU_Data_Buffer");
+    memcpy(&fn_get_buf, &proc, sizeof(proc));
+    proc = GetProcAddress(dll, "SetDCHU_Data");
+    memcpy(&fn_set, &proc, sizeof(proc));
+    proc = GetProcAddress(dll, "ReadAppSettings");
+    memcpy(&fn_read_cfg, &proc, sizeof(proc));
     /* WriteAppSettings is intentionally NOT resolved or called. */
 
     if (!fn_get_buf || !fn_set || !fn_read_cfg) {
@@ -150,9 +166,10 @@ int main(void) {
         kb_type = kb_info[0x0F];
     } else {
         printf("WARN: GetDCHU_Data_Buffer(13) returned 0\n");
-        kb_type = 6;
+        goto cleanup;
     }
     halve_7bit = (kb_type == 0x06 || kb_type == 0x16);
+    if (!halve_7bit) { puts("Jenis keyboard belum dikenali."); goto cleanup; }
     printf("KBType = 0x%02X (7-bit halve=%s)\n", kb_type, halve_7bit ? "YES" : "NO");
 
     rc = fn_read_cfg(2, 0, sizeof(page2_before), page2_before);
@@ -179,7 +196,6 @@ int main(void) {
            CYCLE_DURATION_MS / 1000.0, PEAK_R, PEAK_G, PEAK_B, GAMMA_EXP,
            FRAME_INTERVAL_MS, 1000.0 / FRAME_INTERVAL_MS);
 
-    timeBeginPeriod(1);
     QueryPerformanceCounter(&t_start);
 
     while (!g_stop) {
@@ -256,7 +272,6 @@ int main(void) {
         }
     }
 
-    timeEndPeriod(1);
 
     /* Restore original color (or off) via volatile command only. */
     if (have_saved) {
@@ -284,7 +299,7 @@ int main(void) {
 
     if (have_page2_before && fn_read_cfg(2, 0, sizeof(page2_after), page2_after) != 0) {
         int unchanged = (memcmp(page2_before, page2_after, sizeof(page2_before)) == 0);
-        printf("Page2 check: %s (confirms ZERO persistent/AppSettings writes)\n",
+        printf("Page2 check: %s\n",
                unchanged ? "UNCHANGED" : "CHANGED!");
     }
 
@@ -294,5 +309,6 @@ cleanup:
     if (dll) {
         FreeLibrary(dll);
     }
+    CloseHandle(mutex);
     return rc_exit;
 }

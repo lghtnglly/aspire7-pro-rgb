@@ -1,5 +1,24 @@
 # Riwayat perubahan Aspire 7 Pro Hub
 
+## [v2.3.0] - 2027-01-01
+
+### Lampu keyboard
+- Mode Statis menggantikan nama Tetap. Dalam mode Denyut, pilih Dinamis untuk mengganti warna setiap siklus.
+- Hemat, Seimbang, dan Penuh kini berbeda juga pada warna tunggal. Warna campuran tetap dibatasi.
+- Hub melewati warna yang sama, membatasi laju kirim ke pengendali keyboard dan menunda percobaan ulang saat perintah warna gagal.
+- Klik kanan ikon baru di baki Windows untuk menyimpan atau memakai profil Kerja dan Gim.
+
+### Baterai dan layar
+- Tombol − dan + langsung mengaktifkan batas Manual 5–40%. Jika Anda menurunkan batas di bawah persentase baterai saat ini, lampu kembali ke mode sebelumnya.
+- Atur jam tanpa kedip hijau. Peringatan merah tetap mengikuti pilihan baterai lemah.
+- Pilih Hz saat memakai baterai dan charger secara terpisah. Mode Aplikasi bisa menurunkan Hz kembali setelah gim ditutup atau diminimalkan.
+
+### Pembaruan
+- Jika diaktifkan, Hub memeriksa rilis saat dibuka dan setiap 24 jam. Pemberitahuan otomatis muncul sekali per versi.
+- Jika koneksi gagal, Hub mencoba satu kali lagi setelah 15 menit. Jika akses dibatasi atau unduhan gagal, pilih Buka GitHub untuk mengunduh secara manual.
+- Pengunduh memeriksa ukuran berkas dan jenis aplikasi Windows 64-bit sebelum memulai pembaruan.
+- Saat menavigasi dengan keyboard, Hub mengirim nama dan nilai kontrol ke Windows UI Automation.
+
 ## [v2.2.0] - 2027-01-01
 
 ### Perbaikan

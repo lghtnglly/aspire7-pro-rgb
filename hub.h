@@ -54,9 +54,9 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.2.0"
+#define HUB_VERSION         L"2.3.0"
 #define HUB_VER_MAJOR       2
-#define HUB_VER_MINOR       2
+#define HUB_VER_MINOR       3
 #define HUB_VER_PATCH       0
 #define HUB_AUTHOR          L"lghtnglly"
 
@@ -73,9 +73,8 @@ extern "C" {
 #define HUB_UPD_LATEST_PATH L"/lghtnglly/aspire7-pro-rgb/releases/latest"
 #define HUB_UPD_RAW_HOST    L"raw.githubusercontent.com"
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
-#define HUB_UPD_API_HOST    L"api.github.com"
-#define HUB_UPD_API_PATH    L"/repos/lghtnglly/aspire7-pro-rgb/releases/latest"
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.2.0"
+#define HUB_RELEASE_URL     L"https://" HUB_UPD_HOST HUB_UPD_LATEST_PATH
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.3.0"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */
@@ -90,13 +89,13 @@ extern "C" {
 #define HUB_MAX_APPNAME     96
 #define HUB_MAX_EXEPATH     MAX_PATH
 
-#define HUB_FRAME_MS        35      /* ~28.6 Hz EC frame cadence */
+#define HUB_FRAME_MS        60      /* Ordinary Windows timer, no 1 ms resolution request. */
+#define HUB_RGB_MIN_MS      50
 #define HUB_FN_SYNC_MS      500     /* Active-only read-only Fn+* brightness sync */
 #define HUB_SOFT_DIM_MS     600000ULL
 #define HUB_WAKE_FADE_S     0.85f
 #define HUB_FADE_OUT_OFF_S  1.50f
 #define HUB_FADE_OUT_DIM_S  1.00f
-#define HUB_POLL_APP_MS     2500
 #define HUB_POWER_POLL_MS   3000
 #define HUB_UNLOCK_SETTLE_MS 2500ULL
 #define HUB_AC_DEBOUNCE_MS  2000ULL
@@ -183,6 +182,8 @@ enum {
     HUB_HK_BASE_ID = 10
 };
 
+enum { HUB_HZ_WINDOWS, HUB_HZ_LOW, HUB_HZ_HIGH, HUB_HZ_APPS };
+
 /* ---------- Shared Structs ---------- */
 
 typedef struct HubHotkey {
@@ -231,6 +232,7 @@ typedef struct HubConfig {
     int breathe_ds;             /* 40..150 (4.0..15.0 s) */
     int rainbow_s;              /* 15..60 s */
     int music_sens;             /* 10..100 */
+    int breathe_color_mode;
     int music_color_mode;       /* HUB_MUSIC_COL_* */
     int ambient_smooth;         /* 10..100 */
     int idle_mode;              /* HUB_IDLE_* */
@@ -243,8 +245,8 @@ typedef struct HubConfig {
     int dimmer_enabled;         /* 0/1 */
     int dimmer_pct;             /* 0..100 (hardware gamma ramp 1.00..0.52) */
     WCHAR target_monitor[32];   /* empty = default internal panel */
-    int default_60hz;           /* 0/1 */
-    int auto_144_ac_only;       /* 0/1 */
+    int hz_rule[2];            /* index is Windows ACLineStatus: 0 battery, 1 AC */
+    int keep_high;
     int whitelist_count;
     HubWhitelistEntry whitelist[HUB_MAX_WHITELIST];
 
@@ -254,6 +256,7 @@ typedef struct HubConfig {
     int low_batt_custom;        /* 0 = Windows, 1 = low_batt_fallback */
     int full_green_blink;
     int plug_green_blink;
+    int quiet, quiet_from, quiet_to;
     int full_pulses;            /* 1..5, default 3 */
 } HubConfig;
 
@@ -339,7 +342,7 @@ void ec_set_thermal_mode(int thermal_mode);
 void ec_gate_on_dark(void);
 void ec_rearm_gate_seamless(void);
 BOOL ec_is_gate_armed(void);
-void ec_send_rgb(unsigned char r, unsigned char g, unsigned char b, int force);
+BOOL ec_send_rgb(unsigned char r, unsigned char g, unsigned char b);
 void ec_led_idle_sleep(void); /* Pure-black + brightness-0 ONLY (zero OEM/0xE0 flash) */
 void ec_led_off(void);
 void ec_get_current_rgb(unsigned char *r, unsigned char *g, unsigned char *b);
@@ -390,6 +393,7 @@ DWORD display_get_current_hz(void);
 void  display_toggle_refresh_rate(void); /* Ctrl+Alt+R (sets manual_override) */
 void  display_clear_manual_override(void);
 BOOL  display_is_manual_override(void);
+BOOL display_rate_failed(void);
 void  display_request_refresh_eval(void); /* Re-evaluate whitelist/charger/default 60Hz */
 
 /* On-demand 4-source App Picker Dialog (frees all RAM/icons on close) */
