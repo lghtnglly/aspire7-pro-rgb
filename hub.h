@@ -54,10 +54,10 @@ extern "C" {
 /* ---------- Branding & Version ---------- */
 
 #define HUB_APP_NAME        L"Aspire 7 Pro Hub"
-#define HUB_VERSION         L"2.3.0"
+#define HUB_VERSION         L"2.3.1"
 #define HUB_VER_MAJOR       2
 #define HUB_VER_MINOR       3
-#define HUB_VER_PATCH       0
+#define HUB_VER_PATCH       1
 #define HUB_AUTHOR          L"lghtnglly"
 
 #define HUB_WND_CLASS       L"AcerAspire7Pro_RGBKey_Wnd"
@@ -74,7 +74,7 @@ extern "C" {
 #define HUB_UPD_RAW_HOST    L"raw.githubusercontent.com"
 #define HUB_UPD_CL_PATH     L"/lghtnglly/aspire7-pro-rgb/main/CHANGELOG.md"
 #define HUB_RELEASE_URL     L"https://" HUB_UPD_HOST HUB_UPD_LATEST_PATH
-#define HUB_UPD_UA          L"Aspire7ProRGB/2.3.0"
+#define HUB_UPD_UA          L"Aspire7ProRGB/2.3.1"
 #define HUB_UPD_PREFIX      "https://github.com/lghtnglly/aspire7-pro-rgb/releases/download/"
 
 /* ---------- Resource IDs ---------- */

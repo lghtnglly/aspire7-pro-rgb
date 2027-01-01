@@ -10,7 +10,7 @@ Atur lampu keyboard, peredup layar, kecepatan layar, dan indikator baterai **Ace
 
 **[Unduh versi terbaru](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest)** · [Riwayat perubahan](CHANGELOG.md) · [Laporkan masalah](https://github.com/lghtnglly/aspire7-pro-rgb/issues)
 
-**Baru di v2.3.0** · Pilih Hz saat memakai baterai dan charger, ganti warna setiap denyut, serta simpan profil Kerja dan Gim. Buka [panduan pembaruan](#pembaruan) jika Hub tidak bisa terhubung ke GitHub.
+**Baru di v2.3.1** · Jika laptop offline saat cek pembaruan otomatis, Hub menunggu jadwal harian berikutnya. Anda juga bisa memeriksa secara manual lewat [Pengaturan](#pembaruan).
 
 <p>
   <img src="assets/rgb-id.png" alt="Tab RGB dengan pratinjau keyboard, pilihan warna, durasi siklus dan kecerahan" width="46%" />
@@ -135,7 +135,7 @@ Di jendela utama, gunakan **Tab** atau **Shift + Tab** untuk berpindah, **Enter*
 
 ## Pembaruan
 
-Di **Pengaturan**, gulir ke **Cek pembaruan harian**. Hub memeriksa rilis beberapa detik setelah dibuka dan setiap 24 jam selama berjalan. Jika koneksi gagal saat pemeriksaan otomatis, Hub mencoba sekali lagi setelah 15 menit. Jika GitHub membatasi akses, Hub menunggu jadwal berikutnya.
+Di **Pengaturan**, gulir ke **Cek pembaruan harian**. Hub memeriksa rilis beberapa detik setelah dibuka dan setiap 24 jam selama berjalan. Jika koneksi gagal atau akses GitHub dibatasi, Hub menunggu jadwal harian berikutnya. Anda juga bisa menekan **Periksa** setelah internet tersambung.
 
 - **Periksa** memeriksa versi sekarang, termasuk jika Anda pernah memilih **Nanti**. Pemberitahuan otomatis muncul satu kali per versi. Unduhan baru berjalan setelah Anda memilih **Perbarui**.
 - **Buka GitHub** membuka [halaman rilis resmi](https://github.com/lghtnglly/aspire7-pro-rgb/releases/latest) di browser. Tombol ini juga tersedia di jendela pembaruan kalau unduhan gagal.

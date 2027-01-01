@@ -178,12 +178,9 @@ int main(void) {
     compute_layout();
     g_app.upd.status = UPD_CHECKING;
     wnd_proc(g_app.hwnd, WM_HUB_UPD_RESULT, UPD_ERROR, 0);
-    assert(g_app.upd.retried && control_enabled(HIT_OPEN_GITHUB));
-    g_app.upd.status = UPD_CHECKING;
-    wnd_proc(g_app.hwnd, WM_HUB_UPD_RESULT, UPD_ERROR, 0);
-    assert(!g_app.upd.retried);
-    KillTimer(g_app.hwnd, TIMER_AUTOUPD_ID);
-    wcscpy(g_app.upd.version, L"v2.3.1");
+    assert(g_app.upd.message == STR_NET_OFFLINE && control_enabled(HIT_OPEN_GITHUB));
+    assert(!KillTimer(g_app.hwnd, TIMER_AUTOUPD_ID));
+    wcscpy(g_app.upd.version, L"v2.3.2");
     g_app.upd.status = UPD_CHECKING;
     wnd_proc(g_app.hwnd, WM_HUB_UPD_RESULT, UPD_AVAILABLE, 302);
     assert(g_app.upd.show_modal && control_enabled(HIT_OPEN_GITHUB));
@@ -201,6 +198,6 @@ int main(void) {
     display_power_shutdown();
     assert(DeleteFileW(g_app.ini_path));
     DestroyWindow(g_app.hwnd);
-    puts("OK: FlexiCharger, 100%, 1-5 pulses, late timer, idle, wake, cap, low battery 14/15%, quiet hours, Hz, 6 colors, update alerts, offline retry, rate limits, GitHub fallback");
+    puts("OK: FlexiCharger, 100%, 1-5 pulses, late timer, idle, wake, cap, low battery 14/15%, quiet hours, Hz, 6 colors, update alerts, offline handling, rate limits, GitHub fallback");
     return 0;
 }

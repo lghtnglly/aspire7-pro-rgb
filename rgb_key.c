@@ -348,7 +348,6 @@ enum {
 typedef struct UpdateState {
     int status;
     int message;
-    int retried;
     int show_modal;
     int manual;
     WCHAR version[32];
@@ -3710,7 +3709,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case HIT_TOGGLE_AUTOUPD:
             g_app.cfg.auto_update = !g_app.cfg.auto_update;
-            g_app.upd.retried = 0;
             if (g_app.cfg.auto_update) SetTimer(hwnd, TIMER_AUTOUPD_ID, 4000, NULL);
             else KillTimer(hwnd, TIMER_AUTOUPD_ID);
             g_app.settings_dirty = 1; save_settings(); InvalidateRect(hwnd, NULL, FALSE); break;
@@ -3920,13 +3918,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_app.upd.status != UPD_CHECKING) return 0;
         g_app.upd.status = (int)wp;
         g_app.upd.message = wp == UPD_ERROR ? check_error((DWORD)lp) : STR_UPTODATE;
-        if (!g_app.upd.manual && g_app.cfg.auto_update) {
-            /* Windows may start the tray app before Wi-Fi is connected. */
-            if (wp == UPD_ERROR && !lp && !g_app.upd.retried) {
-                g_app.upd.retried = 1;
-                SetTimer(hwnd, TIMER_AUTOUPD_ID, 15 * 60 * 1000, NULL);
-            } else g_app.upd.retried = 0;
-        }
         if (g_app.upd.status == UPD_AVAILABLE) {
             WCHAR notified[32];
             GetPrivateProfileStringW(L"rgb_key", L"notified", L"", notified, 32, g_app.ini_path);

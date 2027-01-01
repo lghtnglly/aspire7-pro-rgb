@@ -1,5 +1,10 @@
 # Riwayat perubahan Aspire 7 Pro Hub
 
+## [v2.3.1] - 2027-01-01
+
+- Jika cek pembaruan otomatis gagal karena offline, Hub menunggu jadwal harian berikutnya. Percobaan ulang setelah 15 menit dihapus.
+- Tombol **Periksa** tetap tersedia di Pengaturan untuk memeriksa pembaruan secara manual.
+
 ## [v2.3.0] - 2027-01-01
 
 ### Lampu keyboard
